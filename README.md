@@ -55,3 +55,10 @@ Demo logins (after seeding): `demo@tributary.app` / `demo1234` (owner), `board@t
 - Donor stewardship (donations linked to goals, personalized donor impact reports)
 - Integrations (CRM sync: Salesforce NPSP, Bloomerang, Little Green Light; CSV import)
 - Real-time collaboration, audit log export, SSO, 2FA, password reset
+
+## Deploy (Vercel + Railway Postgres)
+
+1. Railway: create a project, add a **PostgreSQL** service, copy its public `DATABASE_URL`.
+2. Vercel: import this GitHub repo (framework: Next.js). Add env vars `DATABASE_URL`, `APP_URL` (your Vercel URL) and, while testing without Stripe, `BILLING_MODE=manual`.
+3. Vercel runs `npm run vercel-build`, which applies Prisma migrations and builds.
+4. Optional demo data: `DATABASE_URL=... npm run db:seed` from your machine.
