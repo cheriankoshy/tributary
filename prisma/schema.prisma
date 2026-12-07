@@ -1,0 +1,365 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum PlanTier {
+  FREE
+  GROWTH
+  IMPACT
+}
+
+enum Role {
+  OWNER
+  ADMIN
+  MEMBER
+  BOARD
+  VIEWER
+}
+
+enum StrategyStatus {
+  DRAFT
+  ACTIVE
+  ARCHIVED
+}
+
+enum MetricKind {
+  OUTPUT
+  OUTCOME
+  IMPACT
+}
+
+enum FunderType {
+  FOUNDATION
+  GOVERNMENT
+  CORPORATE
+  INDIVIDUAL
+  OTHER
+}
+
+enum GrantStatus {
+  PROSPECT
+  APPLIED
+  AWARDED
+  DECLINED
+  CLOSED
+}
+
+enum TaskStatus {
+  TODO
+  IN_PROGRESS
+  DONE
+}
+
+model User {
+  id           String       @id @default(cuid())
+  email        String       @unique
+  name         String
+  passwordHash String
+  createdAt    DateTime     @default(now())
+  memberships  Membership[]
+  sessions     Session[]
+}
+
+model Session {
+  id        String   @id // sha256 of the cookie token
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+}
+
+model Organization {
+  id            String         @id @default(cuid())
+  name          String
+  slug          String         @unique
+  mission       String?
+  plan          PlanTier       @default(FREE)
+  createdAt     DateTime       @default(now())
+  memberships   Membership[]
+  invitations   Invitation[]
+  teams         Team[]
+  strategies    Strategy[]
+  objectives    Objective[]
+  programs      Program[]
+  funders       Funder[]
+  grants        Grant[]
+  tasks         Task[]
+  comments      Comment[]
+  activities    Activity[]
+}
+
+model Membership {
+  id        String       @id @default(cuid())
+  userId    String
+  orgId     String
+  role      Role         @default(MEMBER)
+  createdAt DateTime     @default(now())
+  user      User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  org       Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, orgId])
+  @@index([orgId])
+}
+
+model Invitation {
+  id        String       @id @default(cuid())
+  orgId     String
+  email     String
+  role      Role         @default(MEMBER)
+  token     String       @unique
+  expiresAt DateTime
+  acceptedAt DateTime?
+  createdAt DateTime     @default(now())
+  org       Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@index([orgId])
+}
+
+model Team {
+  id         String       @id @default(cuid())
+  orgId      String
+  name       String
+  color      String       @default("#0f766e")
+  org        Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  objectives Objective[]
+  programs   Program[]
+  tasks      Task[]
+
+  @@unique([orgId, name])
+}
+
+model Strategy {
+  id         String         @id @default(cuid())
+  orgId      String
+  name       String
+  vision     String?
+  startDate  DateTime
+  endDate    DateTime
+  status     StrategyStatus @default(ACTIVE)
+  createdAt  DateTime       @default(now())
+  org        Organization   @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  pillars    Pillar[]
+  objectives Objective[]
+
+  @@index([orgId])
+}
+
+// A strategic priority / focus area within a plan
+model Pillar {
+  id          String      @id @default(cuid())
+  strategyId  String
+  name        String
+  description String?
+  color       String      @default("#0f766e")
+  position    Int         @default(0)
+  strategy    Strategy    @relation(fields: [strategyId], references: [id], onDelete: Cascade)
+  objectives  Objective[]
+  programs    Program[]
+}
+
+model Objective {
+  id          String       @id @default(cuid())
+  orgId       String
+  strategyId  String?
+  pillarId    String?
+  parentId    String?
+  teamId      String?
+  ownerId     String?
+  title       String
+  description String?
+  startDate   DateTime     @default(now())
+  dueDate     DateTime?
+  createdAt   DateTime     @default(now())
+  org         Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  strategy    Strategy?    @relation(fields: [strategyId], references: [id], onDelete: SetNull)
+  pillar      Pillar?      @relation(fields: [pillarId], references: [id], onDelete: SetNull)
+  parent      Objective?   @relation("Alignment", fields: [parentId], references: [id], onDelete: SetNull)
+  children    Objective[]  @relation("Alignment")
+  team        Team?        @relation(fields: [teamId], references: [id], onDelete: SetNull)
+  keyResults  KeyResult[]
+  tasks       Task[]
+  grants      Grant[]
+
+  @@index([orgId])
+}
+
+model KeyResult {
+  id           String       @id @default(cuid())
+  objectiveId  String
+  title        String
+  unit         String       @default("")
+  startValue   Float        @default(0)
+  targetValue  Float
+  currentValue Float        @default(0)
+  ownerId      String?
+  programMetricId String?   @unique
+  createdAt    DateTime     @default(now())
+  objective    Objective    @relation(fields: [objectiveId], references: [id], onDelete: Cascade)
+  programMetric ProgramMetric? @relation(fields: [programMetricId], references: [id], onDelete: SetNull)
+  checkIns     CheckIn[]
+}
+
+model CheckIn {
+  id          String    @id @default(cuid())
+  keyResultId String
+  userId      String?
+  value       Float
+  confidence  Int       @default(3) // 1-5
+  note        String?
+  createdAt   DateTime  @default(now())
+  keyResult   KeyResult @relation(fields: [keyResultId], references: [id], onDelete: Cascade)
+
+  @@index([keyResultId])
+}
+
+model Program {
+  id           String          @id @default(cuid())
+  orgId        String
+  teamId       String?
+  pillarId     String?
+  name         String
+  description  String?
+  budget       Float?
+  active       Boolean         @default(true)
+  // Logic model
+  inputs       String?
+  activities   String?
+  outputs      String?
+  outcomes     String?
+  impact       String?
+  createdAt    DateTime        @default(now())
+  org          Organization    @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  team         Team?           @relation(fields: [teamId], references: [id], onDelete: SetNull)
+  pillar       Pillar?         @relation(fields: [pillarId], references: [id], onDelete: SetNull)
+  metrics      ProgramMetric[]
+  grants       Grant[]
+  tasks        Task[]
+
+  @@index([orgId])
+}
+
+model ProgramMetric {
+  id        String        @id @default(cuid())
+  programId String
+  name      String
+  kind      MetricKind    @default(OUTPUT)
+  unit      String        @default("")
+  target    Float?
+  cumulative Boolean      @default(true) // true: total of entries (e.g. people served); false: latest entry (e.g. % reading at grade level)
+  program   Program       @relation(fields: [programId], references: [id], onDelete: Cascade)
+  entries   MetricEntry[]
+  keyResult KeyResult?
+}
+
+model MetricEntry {
+  id       String        @id @default(cuid())
+  metricId String
+  value    Float
+  date     DateTime
+  note     String?
+  metric   ProgramMetric @relation(fields: [metricId], references: [id], onDelete: Cascade)
+
+  @@index([metricId, date])
+}
+
+model Funder {
+  id          String       @id @default(cuid())
+  orgId       String
+  name        String
+  type        FunderType   @default(FOUNDATION)
+  contactName String?
+  email       String?
+  notes       String?
+  createdAt   DateTime     @default(now())
+  org         Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  grants      Grant[]
+
+  @@index([orgId])
+}
+
+model Grant {
+  id             String             @id @default(cuid())
+  orgId          String
+  funderId       String
+  programId      String?
+  objectiveId    String?
+  title          String
+  amount         Float
+  status         GrantStatus        @default(PROSPECT)
+  applicationDue DateTime?
+  startDate      DateTime?
+  endDate        DateTime?
+  requirements   String?
+  createdAt      DateTime           @default(now())
+  org            Organization       @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  funder         Funder             @relation(fields: [funderId], references: [id], onDelete: Cascade)
+  program        Program?           @relation(fields: [programId], references: [id], onDelete: SetNull)
+  objective      Objective?         @relation(fields: [objectiveId], references: [id], onDelete: SetNull)
+  deliverables   GrantDeliverable[]
+
+  @@index([orgId])
+}
+
+model GrantDeliverable {
+  id          String    @id @default(cuid())
+  grantId     String
+  title       String
+  dueDate     DateTime
+  completedAt DateTime?
+  grant       Grant     @relation(fields: [grantId], references: [id], onDelete: Cascade)
+
+  @@index([grantId])
+}
+
+model Task {
+  id          String       @id @default(cuid())
+  orgId       String
+  title       String
+  status      TaskStatus   @default(TODO)
+  dueDate     DateTime?
+  assigneeId  String?
+  teamId      String?
+  objectiveId String?
+  programId   String?
+  governance  Boolean      @default(false) // board governance task
+  createdAt   DateTime     @default(now())
+  org         Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  team        Team?        @relation(fields: [teamId], references: [id], onDelete: SetNull)
+  objective   Objective?   @relation(fields: [objectiveId], references: [id], onDelete: SetNull)
+  program     Program?     @relation(fields: [programId], references: [id], onDelete: SetNull)
+
+  @@index([orgId])
+}
+
+// Discussion / annotations attached to any entity (objective, program, grant, strategy)
+model Comment {
+  id         String       @id @default(cuid())
+  orgId      String
+  userId     String
+  entityType String
+  entityId   String
+  body       String
+  createdAt  DateTime     @default(now())
+  org        Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@index([orgId, entityType, entityId])
+}
+
+model Activity {
+  id        String       @id @default(cuid())
+  orgId     String
+  userId    String?
+  summary   String
+  href      String?
+  createdAt DateTime     @default(now())
+  org       Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@index([orgId, createdAt])
+}
