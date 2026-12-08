@@ -97,6 +97,8 @@ model Organization {
   donorDatasets DonorDataset[]
   devPlans      DevPlan[]
   aiUsage       AiUsage[]
+  dependencies  ObjectiveDependency[]
+  blockers      Blocker[]
 }
 
 model Membership {
@@ -190,6 +192,11 @@ model Objective {
   keyResults  KeyResult[]
   tasks       Task[]
   grants      Grant[]
+  devPlanId   String?
+  devPlan     DevPlan?     @relation(fields: [devPlanId], references: [id], onDelete: SetNull)
+  dependsOn   ObjectiveDependency[] @relation("Dependent")
+  requiredBy  ObjectiveDependency[] @relation("Prerequisite")
+  blockers    Blocker[]
 
   @@index([orgId])
 }
@@ -419,6 +426,13 @@ model DevPlan {
   donorDatasetId String?
   content        Json?
   generatedBy    String?      // "ai" | "playbook"
+  job            String?      // background AI work in progress: reading | drafting | revising | building
+  jobStartedAt   DateTime?
+  aiError        String?
+  approvedAt     DateTime?
+  strategyId     String?
+  alignment      Json?        // AI notes on how this plan aligns with the rest of the organization's plans
+  objectives     Objective[]
   createdById    String?
   createdAt      DateTime     @default(now())
   updatedAt      DateTime     @updatedAt
@@ -436,4 +450,36 @@ model AiUsage {
   createdAt DateTime     @default(now())
 
   @@index([orgId, createdAt])
+}
+
+/// "objectiveId depends on dependsOnId": the prerequisite has to move first.
+model ObjectiveDependency {
+  id          String       @id @default(cuid())
+  orgId       String
+  objectiveId String
+  dependsOnId String
+  note        String?
+  createdAt   DateTime     @default(now())
+  org         Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  objective   Objective    @relation("Dependent", fields: [objectiveId], references: [id], onDelete: Cascade)
+  dependsOn   Objective    @relation("Prerequisite", fields: [dependsOnId], references: [id], onDelete: Cascade)
+
+  @@unique([objectiveId, dependsOnId])
+  @@index([orgId])
+}
+
+model Blocker {
+  id          String       @id @default(cuid())
+  orgId       String
+  objectiveId String
+  title       String
+  detail      String?
+  resolved    Boolean      @default(false)
+  createdAt   DateTime     @default(now())
+  resolvedAt  DateTime?
+  org         Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  objective   Objective    @relation(fields: [objectiveId], references: [id], onDelete: Cascade)
+
+  @@index([orgId])
+  @@index([objectiveId])
 }

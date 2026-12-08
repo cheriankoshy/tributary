@@ -6,7 +6,7 @@ import type { Analysis } from "../donors/analyze";
 import { forecast, SCENARIOS } from "../donors/analyze";
 import type { Finding } from "../donors/findings";
 import { BENCHMARKS } from "../donors/benchmarks";
-import { STREAMS, STREAM_LABEL, type Interview, type Plan, type PlanStrategy, type StreamKey, type BudgetBand } from "./types";
+import { STREAMS, STREAM_LABEL, mentionsExcluded, type Interview, type Plan, type PlanStrategy, type StreamKey, type BudgetBand } from "./types";
 
 const money = (n: number) => `$${Math.round(n).toLocaleString("en-US")}`;
 const pct = (n: number) => `${Math.round(n * 100)}%`;
@@ -63,7 +63,26 @@ function strategy(title: string, detail: string, owner: string, timing: string, 
   return { title, detail, owner, timing, kpis: kpis.map(([name, baseline, target]) => ({ name, baseline, target })) };
 }
 
+/** Removes everything about revenue streams the organization said it can't pursue. Applied to every plan, AI-written or not. */
+export function applyConstraints(plan: Plan, excluded: readonly string[]): Plan {
+  if (!excluded.length) return plan;
+  const ok = (t: string) => !mentionsExcluded(t, excluded);
+  return {
+    ...plan,
+    priorities: plan.priorities.filter((p) => ok(p.title)),
+    streams: plan.streams
+      .filter((st) => !excluded.includes(st.key))
+      .map((st) => ({ ...st, strategies: st.strategies.filter((x) => ok(`${x.title} ${x.detail}`)) })),
+    individualGiving: { ...plan.individualGiving, insights: plan.individualGiving.insights.filter(ok) },
+    calendar: plan.calendar.map((c) => ({ ...c, actions: c.actions.filter(ok) })),
+    staffing: plan.staffing.filter(ok),
+    risks: plan.risks.filter((r) => ok(`${r.risk} ${r.mitigation}`)),
+    nextSteps: plan.nextSteps.filter(ok),
+  };
+}
+
 export function generatePlan(iv: Interview, analysis: Analysis | null, findings: Finding[]): Plan {
+  const excluded = iv.excludedStreams ?? [];
   const band = SIZE_GUIDANCE[iv.budgetBand];
   const mix = Object.fromEntries(STREAMS.map((s) => [s.key, iv.mix[s.key] ?? 0])) as Record<StreamKey, number>;
   // If a donor analysis is linked and individual giving wasn't entered, use the file's latest year
@@ -86,7 +105,7 @@ export function generatePlan(iv: Interview, analysis: Analysis | null, findings:
   const growthDefault: Record<StreamKey, number> = { individual: 0, majorGifts: 0.15, foundations: 0.08, corporate: 0.1, government: 0.02, events: 0.03, plannedGiving: 0.1, other: 0.03 };
   const streams: Plan["streams"] = [];
   const add = (key: StreamKey, role: Plan["streams"][number]["role"], target: number, strategies: PlanStrategy[]) =>
-    streams.push({ key, name: STREAM_LABEL[key], baseline: Math.round(mix[key]), target: Math.round(target), role, strategies });
+    !excluded.includes(key) && streams.push({ key, name: STREAM_LABEL[key], baseline: Math.round(mix[key]), target: Math.round(target), role, strategies });
 
   // Individual giving (FEP-informed)
   const ind: PlanStrategy[] = [];
@@ -199,7 +218,7 @@ export function generatePlan(iv: Interview, analysis: Analysis | null, findings:
 
   const insights = findings.slice(0, 5).map((f) => `${f.title}. ${f.recommendation}`);
 
-  return {
+  return applyConstraints({
     title: `${iv.horizon === 3 ? "Three-year" : "One-year"} development plan${iv.orgName ? `: ${iv.orgName}` : ""}`,
     summary: `As a ${band.label} raising about ${money(baseline)} in contributed revenue, the plan aims for ${money(target)} next year (${baseline ? `${target >= baseline ? "+" : ""}${pct((target - baseline) / baseline)}` : "a first baseline"}). ${g ? `Your donor file shows ${pct(g.retention.overall)} overall retention against a sector average near ${pct(BENCHMARKS.overallRetention)}, so individual giving growth leans on retention before acquisition. ` : ""}${band.focus[0]}`,
     goal: { baseline: Math.round(baseline), target: Math.round(target), rationale: `${iv.revenueGoal ? "Your stated goal." : "Sum of the stream targets below."} ${indRationale}` },
@@ -221,5 +240,5 @@ export function generatePlan(iv: Interview, analysis: Analysis | null, findings:
       { risk: "Staff turnover interrupts donor relationships", mitigation: "Keep contact reports in the database and pair each top donor with a second relationship (executive director or board member)." },
     ],
     nextSteps: ["Share this draft with your executive director and board development committee", "Assign an owner to every strategy", "Set the KPI baselines you don't know yet", "Schedule quarterly plan reviews in Tributary"],
-  };
+  }, excluded);
 }

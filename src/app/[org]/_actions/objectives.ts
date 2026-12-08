@@ -148,3 +148,52 @@ export async function addComment(fd: FormData) {
   await logActivity(org.id, user.id, `${user.name} commented: "${body.slice(0, 80)}${body.length > 80 ? "…" : ""}"`, back || undefined);
   revalidatePath(back || `/${slug}`);
 }
+
+// ---------- Dependencies and blockers ----------
+
+export async function addDependency(fd: FormData) {
+  const slug = str(fd, "slug");
+  const { org } = await requireCap(slug, "edit");
+  const id = str(fd, "objectiveId", 40);
+  const dep = str(fd, "dependsOnId", 40);
+  const [a, b] = await Promise.all([db.objective.findFirst({ where: { id, orgId: org.id } }), db.objective.findFirst({ where: { id: dep, orgId: org.id } })]);
+  if (a && b && a.id !== b.id) {
+    // Refuse a direct cycle (B already depends on A)
+    const reverse = await db.objectiveDependency.findFirst({ where: { objectiveId: b.id, dependsOnId: a.id } });
+    if (!reverse)
+      await db.objectiveDependency.upsert({
+        where: { objectiveId_dependsOnId: { objectiveId: a.id, dependsOnId: b.id } },
+        create: { orgId: org.id, objectiveId: a.id, dependsOnId: b.id, note: optStr(fd, "note", 1000) },
+        update: { note: optStr(fd, "note", 1000) },
+      });
+  }
+  revalidatePath(`/${slug}/objectives/${id}`);
+}
+
+export async function removeDependency(fd: FormData) {
+  const slug = str(fd, "slug");
+  const { org } = await requireCap(slug, "edit");
+  await db.objectiveDependency.deleteMany({ where: { id: str(fd, "id", 40), orgId: org.id } });
+  revalidatePath(`/${slug}/objectives/${str(fd, "objectiveId", 40)}`);
+}
+
+export async function addBlocker(fd: FormData) {
+  const slug = str(fd, "slug");
+  const { org, user } = await requireCap(slug, "edit");
+  const id = str(fd, "objectiveId", 40);
+  const o = await db.objective.findFirst({ where: { id, orgId: org.id } });
+  const title = str(fd, "title", 300);
+  if (o && title) {
+    await db.blocker.create({ data: { orgId: org.id, objectiveId: o.id, title, detail: optStr(fd, "detail", 2000) } });
+    await logActivity(org.id, user.id, `${user.name} flagged a blocker on "${o.title}"`, `/${slug}/objectives/${o.id}`);
+  }
+  revalidatePath(`/${slug}/objectives/${id}`);
+}
+
+export async function toggleBlocker(fd: FormData) {
+  const slug = str(fd, "slug");
+  const { org } = await requireCap(slug, "edit");
+  const b = await db.blocker.findFirst({ where: { id: str(fd, "id", 40), orgId: org.id } });
+  if (b) await db.blocker.update({ where: { id: b.id }, data: { resolved: !b.resolved, resolvedAt: b.resolved ? null : new Date() } });
+  revalidatePath(`/${slug}/objectives/${b?.objectiveId ?? ""}`);
+}

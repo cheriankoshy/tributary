@@ -13,6 +13,21 @@ export const STREAMS = [
 export type StreamKey = (typeof STREAMS)[number]["key"];
 export const STREAM_LABEL = Object.fromEntries(STREAMS.map((s) => [s.key, s.label])) as Record<StreamKey, string>;
 
+/** Words that mark a strategy, action or priority as belonging to a revenue stream, so excluded streams can be kept out. */
+export const STREAM_TERMS: Partial<Record<StreamKey, RegExp>> = {
+  corporate: /\b(corporate|corporation|business(es)?|sponsor(s|ship|ships)?|cause[- ]marketing|employee giving|matching gifts?)\b/i,
+  events: /\b(events?|gala|galas|auction|golf|run\/walk|fundraising dinner)\b/i,
+  government: /\b(government|federal|state contract|municipal|county)\b/i,
+  plannedGiving: /\b(planned giving|bequests?|legacy (society|giving)|estate gifts?)\b/i,
+  majorGifts: /\b(major gifts?|major donors?|principal gifts?)\b/i,
+  foundations: /\b(foundations?|grant ?writing|grant proposals?)\b/i,
+};
+
+/** True when text is about one of the excluded streams. */
+export function mentionsExcluded(text: string, excluded: readonly string[]) {
+  return excluded.some((k) => STREAM_TERMS[k as StreamKey]?.test(text));
+}
+
 export const BUDGET_BANDS = [
   { key: "lt250k", label: "Under $250,000" },
   { key: "250k1m", label: "$250,000 – $1 million" },
@@ -53,6 +68,8 @@ export const InterviewSchema = z.object({
   challenges: z.string().max(4000).optional(),
   worked: z.string().max(4000).optional(),
   didnt: z.string().max(4000).optional(),
+  excludedStreams: z.array(z.string().max(40)).max(8).optional(),
+  constraints: z.string().max(4000).optional(),
   donorDatasetId: z.string().max(40).optional(),
   priorPlanText: z.string().max(60000).optional(),
   followups: z.array(z.object({ q: z.string(), a: z.string() })).max(10).optional(),

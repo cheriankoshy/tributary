@@ -7,7 +7,7 @@ import { db } from "./db";
 
 export const MODEL = "claude-opus-5-5";
 export const CREDITS_PER_MONTH: Record<PlanTier, number> = { FREE: 50, GROWTH: 600, IMPACT: 2500 };
-export const CREDIT_COST = { planDraft: 15, priorPlanRead: 10, followups: 5, revise: 5, findingsNarrative: 5 } as const;
+export const CREDIT_COST = { planDraft: 15, priorPlanRead: 10, followups: 5, revise: 5, findingsNarrative: 5, buildOkrs: 10 } as const;
 export type AiAction = keyof typeof CREDIT_COST;
 
 export function aiEnabled() {

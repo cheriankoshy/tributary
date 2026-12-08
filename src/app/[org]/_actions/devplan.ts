@@ -5,12 +5,10 @@ import type { Organization } from "@prisma/client";
 import { db } from "@/lib/db";
 import { requireCap, logActivity } from "@/lib/tenancy";
 import { str, optStr, optNum } from "@/lib/forms";
-import { aiEnabled, AiUnavailable } from "@/lib/ai";
+import { after } from "next/server";
+import { aiEnabled } from "@/lib/ai";
 import { InterviewSchema, PlanSchema, STREAMS, PRIORITIES, type Interview, type Plan } from "@/lib/devplan/types";
-import { generatePlan } from "@/lib/devplan/playbook";
-import { readPriorPlan, draftPlan, revisePlan } from "@/lib/devplan/ai";
-import type { Analysis } from "@/lib/donors/analyze";
-import { findings as computeFindings } from "@/lib/donors/findings";
+import { startJob, runJob, generate, readPrior, revise, buildOkrs } from "@/lib/devplan/jobs";
 
 const paid = (org: Organization) => org.plan !== "FREE";
 
@@ -42,33 +40,9 @@ function readInterview(fd: FormData, orgId: string): Interview {
     worked: optStr(fd, "worked", 4000) ?? undefined,
     didnt: optStr(fd, "didnt", 4000) ?? undefined,
     donorDatasetId: optStr(fd, "donorDatasetId", 40) ?? undefined,
+    excludedStreams: fd.getAll("excludedStreams").map(String).filter((k) => STREAMS.some((s) => s.key === k)),
+    constraints: optStr(fd, "constraints", 4000) ?? undefined,
   });
-}
-
-async function loadAnalysis(orgId: string, datasetId?: string | null) {
-  if (!datasetId) return null;
-  const ds = await db.donorDataset.findFirst({ where: { id: datasetId, orgId, status: "ready" } });
-  return (ds?.analysis as unknown as Analysis) ?? null;
-}
-
-/** Builds the plan: AI-written when available, otherwise (or on failure) the rule-based playbook. */
-async function generate(org: Organization, planId: string) {
-  const p = await db.devPlan.findUniqueOrThrow({ where: { id: planId } });
-  const iv = { ...(p.interview as unknown as Interview), priorPlanText: p.priorPlanText ?? undefined, followups: (p.followups as { q: string; a: string }[] | null) ?? undefined };
-  const analysis = await loadAnalysis(org.id, p.donorDatasetId);
-  const fs = analysis ? computeFindings(analysis) : [];
-  const baseline = generatePlan(iv, analysis, fs);
-  let content: Plan = baseline;
-  let generatedBy = "playbook";
-  if (aiEnabled()) {
-    try {
-      content = await draftPlan({ orgId: org.id, plan: org.plan }, iv, analysis, fs, baseline);
-      generatedBy = "ai";
-    } catch (e) {
-      if (!(e instanceof AiUnavailable)) console.error("AI plan draft failed", e);
-    }
-  }
-  await db.devPlan.update({ where: { id: p.id }, data: { content, generatedBy, status: "ready", name: content.title.slice(0, 200) } });
 }
 
 export async function startPlan(fd: FormData) {
@@ -91,24 +65,18 @@ export async function startPlan(fd: FormData) {
   });
   await logActivity(org.id, user.id, `${user.name} started a development plan`, `/${slug}/development/plans/${plan.id}`);
 
-  // With a previous plan and AI available, read it and ask follow-up questions first
-  let askFollowups = false;
-  if ((priorPlanText || pdfBase64) && aiEnabled()) {
-    try {
-      const read = await readPriorPlan({ orgId: org.id, plan: org.plan }, { text: priorPlanText ?? undefined, pdfBase64 }, iv);
-      const summaryText = [`Summary: ${read.summary}`, `Goals: ${read.goals.join("; ")}`, `Strategies: ${read.strategies.join("; ")}`, `Results: ${read.results.join("; ")}`].join("\n");
-      await db.devPlan.update({
-        where: { id: plan.id },
-        data: { priorPlanText: [priorPlanText, pdfBase64 ? `[From uploaded PDF]\n${summaryText}` : null].filter(Boolean).join("\n\n") || summaryText, followups: read.followupQuestions.slice(0, 5).map((q) => ({ q, a: "" })) },
-      });
-      askFollowups = read.followupQuestions.length > 0;
-    } catch (e) {
-      if (!(e instanceof AiUnavailable)) console.error("Prior plan read failed", e);
-    }
-  }
-  if (askFollowups) redirect(`/${slug}/development/plans/${plan.id}/followups`);
-  await generate(org, plan.id);
+  // AI work runs in the background so a slow model call never ties up the browser request
+  const readFirst = Boolean((priorPlanText || pdfBase64) && aiEnabled());
+  await startJob(plan.id, readFirst ? "reading" : "drafting");
+  after(() =>
+    runJob(plan.id, () => (readFirst ? readPrior(org, plan.id, { text: priorPlanText ?? undefined, pdfBase64 }) : generate(org, plan.id))),
+  );
   redirect(`/${slug}/development/plans/${plan.id}`);
+}
+
+async function queueGenerate(org: Organization, planId: string) {
+  await startJob(planId, "drafting");
+  after(() => runJob(planId, () => generate(org, planId)));
 }
 
 export async function answerFollowups(fd: FormData) {
@@ -119,8 +87,8 @@ export async function answerFollowups(fd: FormData) {
   if (!p) redirect(`/${slug}/development`);
   const qs = (p.followups as { q: string; a: string }[] | null) ?? [];
   const answered = qs.map((x, i) => ({ q: x.q, a: str(fd, `a_${i}`, 2000) }));
-  await db.devPlan.update({ where: { id: p.id }, data: { followups: answered } });
-  await generate(org, p.id);
+  await db.devPlan.update({ where: { id: p.id }, data: { followups: answered, status: "draft" } });
+  await queueGenerate(org, p.id);
   redirect(`/${slug}/development/plans/${p.id}`);
 }
 
@@ -134,7 +102,7 @@ export async function updateInterview(fd: FormData) {
   const ds = iv.donorDatasetId ? await db.donorDataset.findFirst({ where: { id: iv.donorDatasetId, orgId: org.id } }) : null;
   const priorPlanText = optStr(fd, "priorPlanText", 60000);
   await db.devPlan.update({ where: { id: p.id }, data: { interview: iv, donorDatasetId: ds?.id ?? null, ...(priorPlanText !== null ? { priorPlanText } : {}) } });
-  await generate(org, p.id);
+  await queueGenerate(org, p.id);
   redirect(`/${slug}/development/plans/${p.id}`);
 }
 
@@ -185,18 +153,12 @@ export async function editStrategy(fd: FormData) {
 }
 
 export async function revisePlanWithAi(fd: FormData) {
-  const { slug, ctx, p, plan } = await loadPlan(fd);
+  const { slug, ctx, p } = await loadPlan(fd);
   const instruction = str(fd, "instruction", 2000);
   if (!instruction) redirect(`/${slug}/development/plans/${p.id}`);
-  try {
-    const analysis = await loadAnalysis(ctx.org.id, p.donorDatasetId);
-    const next = await revisePlan({ orgId: ctx.org.id, plan: ctx.org.plan }, plan, instruction, analysis);
-    await db.devPlan.update({ where: { id: p.id }, data: { content: next, generatedBy: "ai", name: next.title.slice(0, 200) } });
-  } catch (e) {
-    const msg = e instanceof AiUnavailable ? e.message : "The AI couldn't revise the plan just now. Try again in a minute.";
-    redirect(`/${slug}/development/plans/${p.id}?ai=${encodeURIComponent(msg)}`);
-  }
-  revalidatePath(`/${slug}/development/plans/${p.id}`);
+  if (!aiEnabled()) redirect(`/${slug}/development/plans/${p.id}`);
+  await startJob(p.id, "revising");
+  after(() => runJob(p.id, () => revise(ctx.org, p.id, instruction)));
   redirect(`/${slug}/development/plans/${p.id}`);
 }
 
@@ -206,7 +168,32 @@ export async function regeneratePlan(fd: FormData) {
   const { org } = await requireCap(slug, "edit");
   const p = await db.devPlan.findFirst({ where: { id, orgId: org.id } });
   if (!p) redirect(`/${slug}/development`);
-  await generate(org, p.id);
+  await queueGenerate(org, p.id);
+  redirect(`/${slug}/development/plans/${p.id}`);
+}
+
+/** Approves the plan and builds OKRs from it, connected to the chosen strategic plan. */
+export async function approvePlan(fd: FormData) {
+  const { slug, ctx, p } = await loadPlan(fd);
+  let strategyId = optStr(fd, "strategyId", 40);
+  if (strategyId === "new") {
+    const now = new Date();
+    const end = new Date(now);
+    end.setFullYear(end.getFullYear() + 1);
+    const s = await db.strategy.create({ data: { orgId: ctx.org.id, name: "Organizational plan", startDate: now, endDate: end, pillars: { create: [{ name: "Sustainable funding", position: 0 }] } } });
+    strategyId = s.id;
+  } else if (strategyId) {
+    strategyId = (await db.strategy.findFirst({ where: { id: strategyId, orgId: ctx.org.id } }))?.id ?? null;
+  }
+  await startJob(p.id, "building");
+  await logActivity(ctx.org.id, ctx.user.id, `${ctx.user.name} approved the development plan`, `/${slug}/development/plans/${p.id}`);
+  after(() => runJob(p.id, () => buildOkrs(ctx.org, p.id, { strategyId, userId: ctx.user.id })));
+  redirect(`/${slug}/development/plans/${p.id}#okrs`);
+}
+
+export async function dismissAiError(fd: FormData) {
+  const { slug, p } = await loadPlan(fd);
+  await db.devPlan.update({ where: { id: p.id }, data: { aiError: null } });
   redirect(`/${slug}/development/plans/${p.id}`);
 }
 

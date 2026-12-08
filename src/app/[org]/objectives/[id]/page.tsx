@@ -9,7 +9,7 @@ import { PageHeader, Drawer, Field, HealthBadge, ProgressBar, Ring, Sparkline } 
 import { Submit } from "@/components/submit";
 import { ObjectiveCard, ObjectiveFields } from "@/components/objective";
 import { Comments } from "@/components/comments";
-import { addKeyResult, checkIn, deleteKeyResult, deleteObjective, updateKeyResult, updateObjective, createObjective } from "../../_actions/objectives";
+import { addKeyResult, checkIn, deleteKeyResult, deleteObjective, updateKeyResult, updateObjective, createObjective, addDependency, removeDependency, addBlocker, toggleBlocker } from "../../_actions/objectives";
 import { createTask } from "../../_actions/work";
 import { TaskList } from "@/components/tasks";
 import { date, num, money, toDateInput } from "@/lib/format";
@@ -19,7 +19,16 @@ export default async function ObjectivePage({ params }: { params: Promise<{ org:
   const { org, role } = await getOrgContext(slug);
   const raw = await db.objective.findFirst({
     where: { id, orgId: org.id },
-    include: { ...objectiveInclude, parent: true, strategy: true, grants: { include: { funder: true } } },
+    include: {
+      ...objectiveInclude,
+      parent: true,
+      strategy: true,
+      grants: { include: { funder: true } },
+      devPlan: { select: { id: true, name: true } },
+      dependsOn: { include: { dependsOn: { select: { id: true, title: true } } } },
+      requiredBy: { include: { objective: { select: { id: true, title: true } } } },
+      blockers: { orderBy: [{ resolved: "asc" }, { createdAt: "desc" }] },
+    },
   });
   if (!raw) notFound();
   const o = withProgress(raw);
@@ -42,6 +51,7 @@ export default async function ObjectivePage({ params }: { params: Promise<{ org:
         <Link href={`/${slug}/objectives`} className="link">Objectives</Link>
         {o.strategy && <>/ <Link href={`/${slug}/strategy/${o.strategy.id}`} className="link">{o.strategy.name}</Link></>}
         {o.parent && <>/ aligns to <Link href={`/${slug}/objectives/${o.parent.id}`} className="link">{o.parent.title}</Link></>}
+        {raw.devPlan && <>· from <Link href={`/${slug}/development/plans/${raw.devPlan.id}`} className="link">{raw.devPlan.name}</Link></>}
       </div>
       <PageHeader
         title={o.title}
@@ -187,6 +197,77 @@ export default async function ObjectivePage({ params }: { params: Promise<{ org:
         </div>
 
         <div className="space-y-6">
+          <section className="card p-5">
+            <h2 className="mb-3 font-semibold">Blockers</h2>
+            {raw.blockers.length === 0 ? <p className="muted">Nothing is blocking this right now.</p> : (
+              <ul className="space-y-3 text-sm">
+                {raw.blockers.map((b) => (
+                  <li key={b.id} className={b.resolved ? "text-stone-400 line-through" : ""}>
+                    <div className="flex items-start justify-between gap-2">
+                      <span className="font-medium">{!b.resolved && <span className="mr-1.5 inline-block h-2 w-2 rounded-full bg-amber-500" aria-hidden />}{b.title}</span>
+                      {editable && <form action={toggleBlocker}><input type="hidden" name="slug" value={slug} /><input type="hidden" name="id" value={b.id} /><button className="text-xs text-brand-700 no-underline">{b.resolved ? "Reopen" : "Resolve"}</button></form>}
+                    </div>
+                    {b.detail && <p className="mt-0.5 text-xs text-stone-500">{b.detail}</p>}
+                  </li>
+                ))}
+              </ul>
+            )}
+            {editable && (
+              <details className="mt-3">
+                <summary className="cursor-pointer text-sm text-brand-700">+ Flag a blocker</summary>
+                <form action={addBlocker} className="mt-2 space-y-2">
+                  <input type="hidden" name="slug" value={slug} /><input type="hidden" name="objectiveId" value={id} />
+                  <input name="title" className="input" placeholder="What's in the way?" required />
+                  <textarea name="detail" rows={2} className="input" placeholder="Details or what would unblock it (optional)" />
+                  <Submit variant="secondary">Add blocker</Submit>
+                </form>
+              </details>
+            )}
+          </section>
+          <section className="card p-5">
+            <h2 className="mb-3 font-semibold">Dependencies</h2>
+            {raw.dependsOn.length === 0 && raw.requiredBy.length === 0 && <p className="muted">No dependencies on other objectives.</p>}
+            {raw.dependsOn.length > 0 && (
+              <div className="mb-3">
+                <div className="label">Needs first</div>
+                <ul className="space-y-2 text-sm">
+                  {raw.dependsOn.map((d) => (
+                    <li key={d.id}>
+                      <div className="flex items-start justify-between gap-2">
+                        <Link href={`/${slug}/objectives/${d.dependsOn.id}`} className="link">{d.dependsOn.title}</Link>
+                        {editable && <form action={removeDependency}><input type="hidden" name="slug" value={slug} /><input type="hidden" name="id" value={d.id} /><input type="hidden" name="objectiveId" value={id} /><button className="text-xs text-stone-400" aria-label="Remove dependency">✕</button></form>}
+                      </div>
+                      {d.note && <p className="text-xs text-stone-500">{d.note}</p>}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            {raw.requiredBy.length > 0 && (
+              <div className="mb-3">
+                <div className="label">Others waiting on this</div>
+                <ul className="space-y-2 text-sm">
+                  {raw.requiredBy.map((d) => (
+                    <li key={d.id}><Link href={`/${slug}/objectives/${d.objective.id}`} className="link">{d.objective.title}</Link>{d.note && <p className="text-xs text-stone-500">{d.note}</p>}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            {editable && (
+              <details>
+                <summary className="cursor-pointer text-sm text-brand-700">+ Add a dependency</summary>
+                <form action={addDependency} className="mt-2 space-y-2">
+                  <input type="hidden" name="slug" value={slug} /><input type="hidden" name="objectiveId" value={id} />
+                  <select name="dependsOnId" className="input" required defaultValue="">
+                    <option value="" disabled>This objective needs…</option>
+                    {opts.objectives.filter((x) => x.id !== id).map((x) => <option key={x.id} value={x.id}>{x.title}</option>)}
+                  </select>
+                  <input name="note" className="input" placeholder="Why (optional)" />
+                  <Submit variant="secondary">Add dependency</Submit>
+                </form>
+              </details>
+            )}
+          </section>
           {o.grants.length > 0 && (
             <section className="card p-5">
               <h2 className="mb-3 font-semibold">Funded by</h2>

@@ -60,7 +60,12 @@ export function InterviewFields({ iv, datasets, orgName, mission, priorPlanText,
         <p className="muted -mt-2">Rough dollar figures are fine. Leave blank what you don&apos;t have.{datasets.length ? " If you leave individual giving blank, we'll use your donor file." : ""}</p>
         <div className="grid gap-4 sm:grid-cols-2">
           {STREAMS.map((s) => (
-            <label key={s.key} className="block"><span className="label">{s.label}</span><input name={`mix_${s.key}`} inputMode="decimal" className="input" placeholder="$0" defaultValue={iv?.mix?.[s.key] ?? ""} /></label>
+            <div key={s.key}>
+              <label className="block"><span className="label">{s.label}</span><input name={`mix_${s.key}`} inputMode="decimal" className="input" placeholder="$0" defaultValue={iv?.mix?.[s.key] ?? ""} /></label>
+              {s.key !== "individual" && s.key !== "other" && (
+                <label className="mt-1 flex items-center gap-2 text-xs text-stone-500"><input type="checkbox" name="excludedStreams" value={s.key} defaultChecked={iv?.excludedStreams?.includes(s.key)} />Not an option for us</label>
+              )}
+            </div>
           ))}
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
@@ -90,6 +95,11 @@ export function InterviewFields({ iv, datasets, orgName, mission, priorPlanText,
       <Q n={5} title="What you've learned">
         <label className="block"><span className="label">What worked well in fundraising last year?</span><textarea name="worked" rows={3} className="input" defaultValue={iv?.worked ?? ""} /></label>
         <label className="block"><span className="label">What didn&apos;t work, or what would you stop doing?</span><textarea name="didnt" rows={3} className="input" defaultValue={iv?.didnt ?? ""} /></label>
+        <label className="block">
+          <span className="label">Anything off the table or non-negotiable?</span>
+          <textarea name="constraints" rows={2} className="input" defaultValue={iv?.constraints ?? ""} placeholder="For example: no corporate program because of our policy, no new events, can't add staff this year" />
+          <span className="mt-1 block text-xs text-stone-400">The plan will never recommend anything you list here.</span>
+        </label>
         <label className="block"><span className="label">Your biggest fundraising challenges right now</span><textarea name="challenges" rows={3} className="input" defaultValue={iv?.challenges ?? ""} /></label>
       </Q>
     </div>
