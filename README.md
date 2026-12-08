@@ -45,7 +45,8 @@ Demo logins (after seeding): `demo@tributary.app` / `demo1234` (owner), `board@t
 
 | Var | Purpose |
 | --- | --- |
-| `DATABASE_URL` | Postgres connection string |
+| `DATABASE_URL` | Postgres connection string (pooled is fine) |
+| `DATABASE_URL_UNPOOLED` | Direct connection used by migrations (Neon sets this; locally use the same value as `DATABASE_URL`) |
 | `APP_URL` | Public URL, used in invite links (optional; falls back to request host) |
 | `BILLING_MODE` | `manual` lets owners switch plans without payment (default in dev); `disabled` blocks it (default in production until Stripe is connected) |
 
@@ -58,9 +59,9 @@ Demo logins (after seeding): `demo@tributary.app` / `demo1234` (owner), `board@t
 - Integrations (CRM sync: Salesforce NPSP, Bloomerang, Little Green Light; CSV import)
 - Real-time collaboration, audit log export, SSO, 2FA, password reset
 
-## Deploy (Vercel + Railway Postgres)
+## Deploy (Vercel + Neon Postgres)
 
-1. Railway: create a project, add a **PostgreSQL** service, copy its public `DATABASE_URL`.
-2. Vercel: import this GitHub repo (framework: Next.js). Add env vars `DATABASE_URL`, `APP_URL` (your Vercel URL) and, while testing without Stripe, `BILLING_MODE=manual`.
+1. In the Vercel project, Storage → Create Database → Neon (free) with env prefix `DATABASE`; it sets `DATABASE_URL` and `DATABASE_URL_UNPOOLED`.
+2. Vercel: import this GitHub repo (framework: Next.js). Add env vars `APP_URL` (your Vercel URL) and, while testing without Stripe, `BILLING_MODE=manual`.
 3. Vercel runs `npm run vercel-build`, which applies Prisma migrations and builds.
 4. Optional demo data: `DATABASE_URL=... npm run db:seed` from your machine.
