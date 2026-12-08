@@ -94,6 +94,7 @@ model Organization {
   tasks         Task[]
   comments      Comment[]
   activities    Activity[]
+  donorDatasets DonorDataset[]
 }
 
 model Membership {
@@ -363,4 +364,42 @@ model Activity {
   org       Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
 
   @@index([orgId, createdAt])
+}
+
+/// An uploaded donor gift file (individual giving) and its computed analysis.
+model DonorDataset {
+  id                 String       @id @default(cuid())
+  orgId              String
+  org                Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  name               String
+  fiscalYearEndMonth Int          @default(12)
+  status             String       @default("uploading") // uploading | ready | error
+  error              String?
+  giftCount          Int          @default(0)
+  hasChannel         Boolean      @default(false)
+  hasRecurring       Boolean      @default(false)
+  hasDonorType       Boolean      @default(false)
+  isSample           Boolean      @default(false)
+  expenses           Json?        // { "2024": 85000, ... } fundraising expenses by fiscal year
+  analysis           Json?
+  createdById        String?
+  createdAt          DateTime     @default(now())
+  updatedAt          DateTime     @updatedAt
+  gifts              DonorGift[]
+
+  @@index([orgId, createdAt])
+}
+
+model DonorGift {
+  id        Int          @id @default(autoincrement())
+  datasetId String
+  dataset   DonorDataset @relation(fields: [datasetId], references: [id], onDelete: Cascade)
+  donorId   String
+  amount    Float
+  date      DateTime     @db.Date
+  channel   String?
+  recurring Boolean?
+  donorType String?
+
+  @@index([datasetId])
 }

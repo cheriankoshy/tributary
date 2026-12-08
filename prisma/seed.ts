@@ -1,5 +1,7 @@
 import { PrismaClient } from "@prisma/client";
 import bcrypt from "bcryptjs";
+import { analyze } from "../src/lib/donors/analyze";
+import { sampleGifts } from "../src/lib/donors/sample";
 
 const db = new PrismaClient();
 const day = 864e5;
@@ -146,6 +148,16 @@ async function main() {
     { orgId: org.id, userId: ed.id, summary: "Jordan Ellis completed \"Interim narrative report\" for Reading Club Expansion Grant", createdAt: d(-8) },
     { orgId: org.id, userId: board.id, summary: "Priya Raman commented on the strategic plan", createdAt: d(-3) },
   ] });
+  // Donor file analysis (sample individual-giving data)
+  const gifts = sampleGifts({ startYear: new Date().getUTCFullYear() - 6 });
+  const expenses = { [new Date().getUTCFullYear() - 1]: 95000, [new Date().getUTCFullYear() - 2]: 88000 };
+  const ds = await db.donorDataset.create({ data: { orgId: org.id, name: "Individual giving, all gifts", fiscalYearEndMonth: 12, createdById: maya.id, expenses } });
+  for (let i = 0; i < gifts.length; i += 5000) {
+    await db.donorGift.createMany({ data: gifts.slice(i, i + 5000).map((g) => ({ datasetId: ds.id, donorId: g.donorId, amount: g.amount, date: new Date(`${g.date}T00:00:00Z`), channel: g.channel, recurring: g.recurring, donorType: g.donorType })) });
+  }
+  const analysis = analyze(gifts, { fiscalYearEndMonth: 12, expenses });
+  await db.donorDataset.update({ where: { id: ds.id }, data: { status: "ready", giftCount: gifts.length, hasChannel: true, hasRecurring: true, hasDonorType: true, analysis: JSON.parse(JSON.stringify(analysis)) } });
+
   console.log("Seeded demo org: /riverbend-literacy  (demo@tributary.app / demo1234; board@tributary.app / demo1234)");
 }
 

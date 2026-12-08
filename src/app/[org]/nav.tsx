@@ -10,6 +10,7 @@ export function NavLinks({ slug, role }: { slug: string; role: Role }) {
     { href: `/${slug}`, label: "Dashboard", exact: true },
     { href: `/${slug}/strategy`, label: "Strategy" },
     { href: `/${slug}/objectives`, label: "Objectives & OKRs" },
+    { href: `/${slug}/development`, label: "Development" },
     { href: `/${slug}/programs`, label: "Programs & impact" },
     { href: `/${slug}/grants`, label: "Grants & funders" },
     { href: `/${slug}/work`, label: "Team work" },
