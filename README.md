@@ -49,6 +49,7 @@ Demo logins (after seeding): `demo@tributary.app` / `demo1234` (owner), `board@t
 | `DATABASE_URL_UNPOOLED` | Direct connection used by migrations (Neon sets this; locally use the same value as `DATABASE_URL`) |
 | `APP_URL` | Public URL, used in invite links (optional; falls back to request host) |
 | `BILLING_MODE` | `manual` lets owners switch plans without payment (default in dev); `disabled` blocks it (default in production until Stripe is connected) |
+| `ANTHROPIC_API_KEY` | Turns on AI: reading prior plans, follow-up questions, AI-written development plans and revisions. Without it, plans come from the rule-based playbook. AI use is capped per plan tier (50 / 600 / 2,500 credits a month). |
 
 ## Not built yet (next modules)
 
