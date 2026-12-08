@@ -2,6 +2,8 @@ import { PrismaClient } from "@prisma/client";
 import bcrypt from "bcryptjs";
 import { analyze } from "../src/lib/donors/analyze";
 import { sampleGifts } from "../src/lib/donors/sample";
+import { findings } from "../src/lib/donors/findings";
+import { generatePlan } from "../src/lib/devplan/playbook";
 
 const db = new PrismaClient();
 const day = 864e5;
@@ -157,6 +159,10 @@ async function main() {
   }
   const analysis = analyze(gifts, { fiscalYearEndMonth: 12, expenses });
   await db.donorDataset.update({ where: { id: ds.id }, data: { status: "ready", giftCount: gifts.length, hasChannel: true, hasRecurring: true, hasDonorType: true, analysis: JSON.parse(JSON.stringify(analysis)) } });
+
+  const interview = { orgName: "Riverbend Youth Literacy", budgetBand: "1m10m" as const, mix: { majorGifts: 310000, foundations: 520000, corporate: 85000, government: 240000, events: 160000, plannedGiving: 25000 }, devStaffFte: 3, boardSize: 14, boardGivingPct: 79, orgAgeYears: 18, hasMonthlyProgram: true, hasPlannedGiving: false, horizon: 1 as const, priorities: ["Keep more of the donors we have", "Build a major gifts program", "Start a planned giving program"], worked: "Our spring reading challenge brought in many first-time online donors.", didnt: "The gala grew more expensive and brought few new donors.", challenges: "Heavy reliance on two foundations; small development team." };
+  const plan = generatePlan(interview, analysis, findings(analysis));
+  await db.devPlan.create({ data: { orgId: org.id, name: plan.title, status: "ready", interview, donorDatasetId: ds.id, content: plan, generatedBy: "playbook", createdById: ed.id } });
 
   console.log("Seeded demo org: /riverbend-literacy  (demo@tributary.app / demo1234; board@tributary.app / demo1234)");
 }

@@ -12,6 +12,7 @@ export const metadata = { title: "Development" };
 export default async function Development({ params }: { params: Promise<{ org: string }> }) {
   const { org: slug } = await params;
   const { org, role } = await getOrgContext(slug);
+  const plans = await db.devPlan.findMany({ where: { orgId: org.id }, orderBy: { updatedAt: "desc" }, select: { id: true, name: true, status: true, updatedAt: true, generatedBy: true } });
   const datasets = await db.donorDataset.findMany({ where: { orgId: org.id }, orderBy: { createdAt: "desc" }, select: { id: true, name: true, status: true, createdAt: true, giftCount: true, analysis: true } });
   return (
     <>
@@ -65,9 +66,22 @@ export default async function Development({ params }: { params: Promise<{ org: s
         </div>
       )}
       <h2 className="mb-3 mt-8 text-sm font-semibold uppercase tracking-wide text-stone-500">Development plan</h2>
-      <div className="card p-5">
-        <div className="font-semibold">Guided development plan</div>
-        <p className="muted mt-1">Coming next: answer a guided interview or upload last year&apos;s plan, and Tributary will draft a development plan across individual giving, major gifts, foundations, corporate support, events and planned giving, using the results of your donor file analysis.</p>
+      {plans.length > 0 && (
+        <div className="mb-4 grid gap-4 md:grid-cols-2">
+          {plans.map((p) => (
+            <Link key={p.id} href={`/${slug}/development/plans/${p.id}`} className="card p-5 hover:border-brand-300">
+              <div className="font-semibold">{p.name}</div>
+              <div className="text-xs text-stone-500">{p.status === "ready" ? (p.generatedBy === "ai" ? "Drafted with Claude" : "Drafted from the playbook") : "Draft in progress"} · updated {p.updatedAt.toLocaleDateString("en-US", { dateStyle: "medium" })}</div>
+            </Link>
+          ))}
+        </div>
+      )}
+      <div className="card flex flex-wrap items-center justify-between gap-4 p-5">
+        <div className="max-w-2xl">
+          <div className="font-semibold">{plans.length ? "Start another development plan" : "Build your development plan"}</div>
+          <p className="muted mt-1">Answer a guided interview or upload last year&apos;s plan. Tributary drafts a plan across individual giving, major gifts, foundations, corporate support, events and planned giving, with targets and KPIs from your donor file analysis.{org.plan === "FREE" && " Included in Growth and Impact."}</p>
+        </div>
+        {can(role, "edit") && <Link href={`/${slug}/development/plans/new`} className="btn-primary">{org.plan === "FREE" ? "Learn more" : "Start a plan"}</Link>}
       </div>
     </>
   );

@@ -95,6 +95,8 @@ model Organization {
   comments      Comment[]
   activities    Activity[]
   donorDatasets DonorDataset[]
+  devPlans      DevPlan[]
+  aiUsage       AiUsage[]
 }
 
 model Membership {
@@ -402,4 +404,36 @@ model DonorGift {
   donorType String?
 
   @@index([datasetId])
+}
+
+/// A development (fundraising) plan built from a guided interview, an optional prior plan and donor analysis.
+model DevPlan {
+  id             String       @id @default(cuid())
+  orgId          String
+  org            Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  name           String
+  status         String       @default("draft") // draft (interview in progress) | ready
+  interview      Json
+  priorPlanText  String?
+  followups      Json?        // AI follow-up questions about a prior plan: [{ q, a }]
+  donorDatasetId String?
+  content        Json?
+  generatedBy    String?      // "ai" | "playbook"
+  createdById    String?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  @@index([orgId])
+}
+
+/// AI credit usage, for per-tier monthly caps.
+model AiUsage {
+  id        Int          @id @default(autoincrement())
+  orgId     String
+  org       Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  action    String
+  credits   Int
+  createdAt DateTime     @default(now())
+
+  @@index([orgId, createdAt])
 }
