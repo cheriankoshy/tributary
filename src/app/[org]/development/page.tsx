@@ -24,6 +24,7 @@ export default async function Development({ params }: { params: Promise<{ org: s
             {datasets.length > 0 && !datasets.some((d) => d.name.startsWith("Sample donor file")) && (
               <form action={loadSampleDataset}><input type="hidden" name="slug" value={slug} /><button type="submit" className="btn-secondary">Try sample data</button></form>
             )}
+            {datasets.some((d) => d.status === "ready") && <Link href={`/${slug}/development/scorecard`} className="btn-secondary">Scorecard</Link>}
             <Link href={`/${slug}/development/donors/new`} className="btn-primary">Analyze a donor file</Link>
           </>
         )}

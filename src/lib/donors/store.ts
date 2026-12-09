@@ -1,6 +1,7 @@
 import "server-only";
 import { db } from "@/lib/db";
 import { analyze, type Gift } from "./analyze";
+import { computeSignals, type Signals } from "./signals";
 import type { PlanTier } from "@prisma/client";
 
 /** Free tier: one donor-file analysis per rolling 12 months. */
@@ -33,6 +34,7 @@ export async function recompute(datasetId: string) {
       where: { id: datasetId },
       data: {
         analysis: JSON.parse(JSON.stringify(analysis)),
+        signals: JSON.parse(JSON.stringify(computeSignals(gifts, { fiscalYearEndMonth: ds.fiscalYearEndMonth }))),
         status: "ready",
         error: null,
         giftCount: gifts.length,
@@ -44,4 +46,12 @@ export async function recompute(datasetId: string) {
   } catch (e) {
     await db.donorDataset.update({ where: { id: datasetId }, data: { status: "error", error: e instanceof Error ? e.message : "Analysis failed" } });
   }
+}
+
+/** Signals are stored with the dataset; older datasets get them computed on first view. */
+export async function signalsFor(ds: { id: string; fiscalYearEndMonth: number; signals: unknown }): Promise<Signals | null> {
+  if (ds.signals) return ds.signals as Signals;
+  const s = computeSignals(await loadGifts(ds.id), { fiscalYearEndMonth: ds.fiscalYearEndMonth });
+  if (s) await db.donorDataset.update({ where: { id: ds.id }, data: { signals: JSON.parse(JSON.stringify(s)) } });
+  return s;
 }

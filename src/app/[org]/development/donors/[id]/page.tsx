@@ -149,6 +149,7 @@ export default async function DonorReport({ params, searchParams }: { params: Pr
         actions={
           <div className="flex gap-2 print:hidden">
             <Link href={`/${slug}/development`} className="btn-secondary">All analyses</Link>
+            <Link href={`/${slug}/development/scorecard?dataset=${ds.id}`} className="btn-primary">Scorecard and who to contact</Link>
             <PrintButton />
           </div>
         }

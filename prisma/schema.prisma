@@ -340,6 +340,8 @@ model Task {
   objectiveId String?
   programId   String?
   governance  Boolean      @default(false) // board governance task
+  donorRef    String?      // donor id from the donor file, for follow-ups created from action lists
+  actionKey   String?      // which action list it came from
   createdAt   DateTime     @default(now())
   org         Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
   team        Team?        @relation(fields: [teamId], references: [id], onDelete: SetNull)
@@ -347,6 +349,7 @@ model Task {
   program     Program?     @relation(fields: [programId], references: [id], onDelete: SetNull)
 
   @@index([orgId])
+  @@index([orgId, donorRef])
 }
 
 // Discussion / annotations attached to any entity (objective, program, grant, strategy)
@@ -391,6 +394,7 @@ model DonorDataset {
   isSample           Boolean      @default(false)
   expenses           Json?        // { "2024": 85000, ... } fundraising expenses by fiscal year
   analysis           Json?
+  signals            Json?        // early signals and action lists (src/lib/donors/signals.ts)
   createdById        String?
   createdAt          DateTime     @default(now())
   updatedAt          DateTime     @updatedAt

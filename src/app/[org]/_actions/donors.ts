@@ -4,8 +4,9 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { db } from "@/lib/db";
 import { requireCap, logActivity } from "@/lib/tenancy";
-import { str } from "@/lib/forms";
-import { canStartAnalysis, recompute } from "@/lib/donors/store";
+import { str, optStr } from "@/lib/forms";
+import { canStartAnalysis, recompute, signalsFor } from "@/lib/donors/store";
+import { fillTemplate } from "@/lib/donors/signals";
 
 const Meta = z.object({
   slug: z.string().min(1).max(80),
@@ -90,7 +91,9 @@ export async function loadSampleDataset(fd: FormData) {
   const slug = str(fd, "slug");
   const { org, user } = await requireCap(slug, "edit");
   const { sampleGifts } = await import("@/lib/donors/sample");
-  const gifts = sampleGifts({ startYear: new Date().getUTCFullYear() - 6 });
+  // Sample gifts run through today so the scorecard's signals look current
+  const today = new Date().toISOString().slice(0, 10);
+  const gifts = sampleGifts({ startYear: new Date().getUTCFullYear() - 6 }).filter((g) => g.date <= today);
   const ds = await db.donorDataset.create({ data: { orgId: org.id, name: "Sample donor file (demo data)", isSample: true, createdById: user.id } });
   for (let i = 0; i < gifts.length; i += 5000) {
     await db.donorGift.createMany({ data: gifts.slice(i, i + 5000).map((g) => ({ datasetId: ds.id, donorId: g.donorId, amount: g.amount, date: new Date(`${g.date}T00:00:00Z`), channel: g.channel, recurring: g.recurring, donorType: g.donorType })) });
@@ -98,4 +101,35 @@ export async function loadSampleDataset(fd: FormData) {
   await recompute(ds.id);
   revalidatePath(`/${slug}/development`);
   redirect(`/${slug}/development/donors/${ds.id}`);
+}
+
+/** Creates follow-up tasks for donors on a scorecard action list. */
+export async function createFollowups(fd: FormData) {
+  const slug = str(fd, "slug");
+  const { org, user } = await requireCap(slug, "edit");
+  const datasetId = str(fd, "datasetId", 40);
+  const key = str(fd, "listKey", 40);
+  const back = `/${slug}/development/scorecard?dataset=${datasetId}#list-${key}`;
+  if (org.plan === "FREE") redirect(back);
+  const ds = await db.donorDataset.findFirst({ where: { id: datasetId, orgId: org.id } });
+  if (!ds) redirect(`/${slug}/development`);
+  const signals = await signalsFor(ds);
+  const list = signals?.lists.find((l) => l.key === key);
+  if (!list) redirect(back);
+  const chosen = new Set(fd.getAll("donor").map(String));
+  const donors = fd.get("all") === "1" ? list.donors : list.donors.filter((d) => chosen.has(d.donorId));
+  const existing = await db.task.findMany({ where: { orgId: org.id, donorRef: { in: donors.map((d) => d.donorId) }, status: { not: "DONE" } }, select: { donorRef: true } });
+  const skip = new Set(existing.map((t) => t.donorRef));
+  const assignee = optStr(fd, "assigneeId", 40);
+  const assigneeId = assignee ? (await db.membership.findFirst({ where: { orgId: org.id, userId: assignee } }))?.userId ?? null : null;
+  const objective = optStr(fd, "objectiveId", 40);
+  const objectiveId = objective ? (await db.objective.findFirst({ where: { id: objective, orgId: org.id } }))?.id ?? null : null;
+  const due = new Date(Date.now() + list.dueInDays * 864e5);
+  const rows = donors.filter((d) => !skip.has(d.donorId)).map((d) => ({ orgId: org.id, title: fillTemplate(list.taskTemplate, d, list.key).slice(0, 300), donorRef: d.donorId, actionKey: list.key, assigneeId, objectiveId, dueDate: due }));
+  if (rows.length) {
+    await db.task.createMany({ data: rows });
+    await logActivity(org.id, user.id, `${user.name} planned ${rows.length} follow-up${rows.length > 1 ? "s" : ""}: ${list.title.toLowerCase()}`, `/${slug}/work`);
+  }
+  revalidatePath(`/${slug}/development/scorecard`);
+  redirect(back);
 }
