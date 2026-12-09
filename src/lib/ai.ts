@@ -85,6 +85,7 @@ export class AiCallError extends Error {
 export function describeAiError(e: unknown): { message: string; detail: string } {
   const detail = e instanceof Anthropic.APIError ? `${e.status ?? "no status"} ${e.name}: ${e.message}` : e instanceof Error ? `${e.name}: ${e.message}` : String(e);
   if (e instanceof AiUnavailable) return { message: e.message, detail };
+  if (e instanceof Anthropic.APIError && /organization_on_hold|organization has been disabled/i.test(e.message)) return { message: "The Anthropic organization behind this API key has been put on hold, so every AI request is refused. An organization admin can appeal in the Anthropic Console, or you can switch to a key from a different organization.", detail };
   if (e instanceof Anthropic.AuthenticationError) return { message: "The Anthropic API key was rejected. Check ANTHROPIC_API_KEY in your hosting settings, then redeploy.", detail };
   if (e instanceof Anthropic.PermissionDeniedError) return { message: "The Anthropic API key doesn't have access to this model or feature.", detail };
   if (e instanceof Anthropic.NotFoundError) return { message: `The AI model (${MODEL}) wasn't found for this API key.`, detail };
