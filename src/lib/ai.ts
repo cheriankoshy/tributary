@@ -41,7 +41,7 @@ async function withCredits<T>(orgId: string, plan: PlanTier, action: AiAction, f
   return result;
 }
 
-/** Structured call: returns parsed output matching `schema`, or throws. */
+/** Structured call: returns parsed output matching `schema`, or throws. Streams so long drafts never hit HTTP timeouts. */
 export async function structured<S extends z.ZodType>(opts: {
   orgId: string;
   plan: PlanTier;
@@ -52,16 +52,58 @@ export async function structured<S extends z.ZodType>(opts: {
   effort?: "low" | "medium" | "high";
 }): Promise<z.infer<S>> {
   return withCredits(opts.orgId, opts.plan, opts.action, async (client) => {
-    const response = await client.messages.parse({
+    const stream = client.messages.stream({
       model: MODEL,
-      max_tokens: 16000,
+      max_tokens: 32000,
       system: opts.system,
       output_config: { effort: opts.effort ?? "medium", format: zodOutputFormat(opts.schema) },
       messages: [{ role: "user", content: opts.content }],
     });
-    if (response.stop_reason === "refusal") throw new Error("The AI declined this request.");
-    if (response.stop_reason === "max_tokens") throw new Error("The AI response was too long.");
-    if (!response.parsed_output) throw new Error("The AI response could not be read.");
-    return response.parsed_output as z.infer<S>;
+    const response = await stream.finalMessage();
+    if (response.stop_reason === "refusal") throw new AiCallError("refusal", "The AI declined this request.");
+    if (response.stop_reason === "max_tokens") throw new AiCallError("max_tokens", "The AI response was too long to finish.");
+    const text = response.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("");
+    let json: unknown;
+    try {
+      json = JSON.parse(text);
+    } catch {
+      throw new AiCallError("parse", `The AI response wasn't valid JSON (stop reason ${response.stop_reason}).`);
+    }
+    const parsed = opts.schema.safeParse(json);
+    if (!parsed.success) throw new AiCallError("parse", `The AI response didn't match the expected shape: ${parsed.error.issues.slice(0, 3).map((i) => `${i.path.join(".")} ${i.message}`).join("; ")}`);
+    return parsed.data as z.infer<S>;
   });
+}
+
+export class AiCallError extends Error {
+  constructor(public kind: string, message: string) {
+    super(message);
+  }
+}
+
+/** Plain-language explanation of an AI failure, plus the technical detail for whoever fixes it. */
+export function describeAiError(e: unknown): { message: string; detail: string } {
+  const detail = e instanceof Anthropic.APIError ? `${e.status ?? "no status"} ${e.name}: ${e.message}` : e instanceof Error ? `${e.name}: ${e.message}` : String(e);
+  if (e instanceof AiUnavailable) return { message: e.message, detail };
+  if (e instanceof Anthropic.AuthenticationError) return { message: "The Anthropic API key was rejected. Check ANTHROPIC_API_KEY in your hosting settings, then redeploy.", detail };
+  if (e instanceof Anthropic.PermissionDeniedError) return { message: "The Anthropic API key doesn't have access to this model or feature.", detail };
+  if (e instanceof Anthropic.NotFoundError) return { message: `The AI model (${MODEL}) wasn't found for this API key.`, detail };
+  if (e instanceof Anthropic.RateLimitError) return { message: "The AI is rate-limited right now. Try again in a minute.", detail };
+  if (e instanceof Anthropic.APIError && /credit balance|billing|purchase credits/i.test(e.message)) return { message: "The Anthropic account behind the API key is out of credits. Add credits in the Anthropic Console under Billing.", detail };
+  if (e instanceof Anthropic.APIError && (e.status === 529 || e.status === 500 || e.status === 503)) return { message: "The AI service is overloaded right now. Try again in a few minutes.", detail };
+  if (e instanceof Anthropic.APIConnectionError) return { message: "Couldn't reach the AI service (network or timeout). Try again.", detail };
+  if (e instanceof AiCallError) return { message: e.message, detail };
+  return { message: "The AI couldn't finish this time. Try again.", detail };
+}
+
+/** Tiny round trip used by the settings page to check the key, model and account. */
+export async function pingAi(): Promise<{ ok: true; ms: number } | { ok: false; message: string; detail: string }> {
+  if (!aiEnabled()) return { ok: false, message: "No ANTHROPIC_API_KEY is set.", detail: "" };
+  const t = Date.now();
+  try {
+    await new Anthropic({ maxRetries: 0 }).messages.create({ model: MODEL, max_tokens: 16, messages: [{ role: "user", content: "Reply with OK." }] });
+    return { ok: true, ms: Date.now() - t };
+  } catch (e) {
+    return { ok: false, ...describeAiError(e) };
+  }
 }

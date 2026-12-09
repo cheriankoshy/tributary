@@ -125,7 +125,7 @@ export default async function PlanPage({ params, searchParams }: { params: Promi
       {watcher}
       {(aiMsg || errorNote) && !running && (
         <div className="flex items-start justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-          <span>{aiMsg ?? errorNote}</span>
+          <span className="whitespace-pre-line">{aiMsg ?? errorNote}</span>
           {editable && p.aiError && <form action={dismissAiError}><input type="hidden" name="slug" value={slug} /><input type="hidden" name="id" value={p.id} /><button className="text-xs underline">Dismiss</button></form>}
         </div>
       )}

@@ -95,3 +95,12 @@ export async function changePlan(fd: FormData) {
   await logActivity(org.id, user.id, `${user.name} switched to the ${PLANS[tier].name} plan`);
   revalidatePath(`/${slug}`, "layout");
 }
+
+export async function testAi(fd: FormData) {
+  const slug = str(fd, "slug");
+  await requireCap(slug, "admin");
+  const { pingAi } = await import("@/lib/ai");
+  const r = await pingAi();
+  const q = r.ok ? `aitest=${encodeURIComponent(`OK: Claude answered in ${(r.ms / 1000).toFixed(1)} seconds.`)}` : `aitest=${encodeURIComponent(r.message)}&aidetail=${encodeURIComponent(r.detail.slice(0, 400))}`;
+  redirect(`/${slug}/settings?${q}`);
+}

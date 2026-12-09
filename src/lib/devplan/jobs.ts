@@ -1,7 +1,7 @@
 import "server-only";
 import type { Organization } from "@prisma/client";
 import { db } from "../db";
-import { aiEnabled, AiUnavailable } from "../ai";
+import { aiEnabled, AiUnavailable, describeAiError } from "../ai";
 import type { Analysis } from "../donors/analyze";
 import { findings as computeFindings } from "../donors/findings";
 import { PlanSchema, type Interview, type Plan } from "./types";
@@ -30,10 +30,8 @@ export async function startJob(planId: string, job: keyof typeof JOB_LABEL) {
 }
 
 function friendly(e: unknown) {
-  if (e instanceof AiUnavailable) return e.message;
-  const msg = e instanceof Error ? e.message : String(e);
-  if (/rate|overloaded|529|429/i.test(msg)) return "The AI service is busy right now. Try again in a minute.";
-  return "The AI couldn't finish this time. Try again, and if it keeps happening let us know.";
+  const { message, detail } = describeAiError(e);
+  return detail && !(e instanceof AiUnavailable) ? `${message}\n[Technical detail: ${detail.slice(0, 500)}]` : message;
 }
 
 /** Runs a job and always clears it, recording a readable error on failure. */
@@ -73,7 +71,7 @@ export async function generate(org: Organization, planId: string) {
       generatedBy = "ai";
     } catch (e) {
       if (!(e instanceof AiUnavailable)) console.error("AI plan draft failed", e);
-      aiError = `${friendly(e)} This draft comes from the built-in playbook instead.`;
+      aiError = `This draft comes from the built-in playbook because the AI step failed. ${friendly(e)}`;
     }
   }
   await db.devPlan.update({ where: { id: p.id }, data: { content, generatedBy, aiError, status: "ready", name: content.title.slice(0, 200) } });
@@ -134,7 +132,7 @@ export async function buildOkrs(org: Organization, planId: string, opts: { strat
       proposal = await proposeOkrs({ orgId: org.id, plan: org.plan }, plan, iv, ctx);
     } catch (e) {
       if (!(e instanceof AiUnavailable)) console.error("AI OKR proposal failed", e);
-      aiNote = `${friendly(e)} OKRs were built straight from the plan instead, without cross-plan alignment.`;
+      aiNote = `OKRs were built straight from the plan, without cross-plan alignment, because the AI step failed. ${friendly(e)}`;
     }
   }
   await commitOkrs(org.id, planId, proposal, { strategyId: opts.strategyId, horizon: iv.horizon ?? 1, plan, ctx, userId: opts.userId });
