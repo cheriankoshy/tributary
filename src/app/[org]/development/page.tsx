@@ -72,7 +72,7 @@ export default async function Development({ params }: { params: Promise<{ org: s
           {plans.map((p) => (
             <Link key={p.id} href={`/${slug}/development/plans/${p.id}`} className="card p-5 hover:border-brand-300">
               <div className="font-semibold">{p.name}</div>
-              <div className="text-xs text-stone-500">{p.job ? "Claude is working on it" : p.approvedAt ? "Approved, OKRs built" : p.status === "ready" ? (p.generatedBy === "ai" ? "Drafted with Claude" : "Drafted from the playbook") : p.status === "followups" ? "Waiting for your answers" : "Draft in progress"} · updated {p.updatedAt.toLocaleDateString("en-US", { dateStyle: "medium" })}</div>
+              <div className="text-xs text-stone-500">{p.job ? "AI is working on it" : p.approvedAt ? "Approved, OKRs built" : p.status === "ready" ? (p.generatedBy === "ai" ? "Drafted with AI" : "Drafted from the playbook") : p.status === "followups" ? "Waiting for your answers" : "Draft in progress"} · updated {p.updatedAt.toLocaleDateString("en-US", { dateStyle: "medium" })}</div>
             </Link>
           ))}
         </div>

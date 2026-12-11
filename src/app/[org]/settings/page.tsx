@@ -3,7 +3,7 @@ import { getOrgContext } from "@/lib/tenancy";
 import { Field } from "@/components/ui";
 import { Submit } from "@/components/submit";
 import { updateOrg, addTeam, deleteTeam, testAi } from "../_actions/settings";
-import { aiEnabled, creditStatus, MODEL } from "@/lib/ai";
+import { aiEnabled, aiLabel, creditStatus } from "@/lib/ai";
 
 export const metadata = { title: "Settings" };
 
@@ -17,7 +17,7 @@ export default async function Settings({ params, searchParams }: { params: Promi
     <div className="grid gap-6 lg:grid-cols-2">
       <section className="card p-6 lg:col-span-2">
         <h2 className="mb-1 font-semibold">AI assistant</h2>
-        <p className="muted">{aiEnabled() ? `Connected to Claude (${MODEL}). ${credits.remaining} of ${credits.limit} AI credits left this month.` : "No Anthropic API key is set, so plans use the built-in playbook."}</p>
+        <p className="muted">{aiEnabled() ? `Connected to ${aiLabel()}. ${credits.remaining} of ${credits.limit} AI credits left this month.` : "No AI API key is set, so plans use the built-in playbook."}</p>
         {aitest && (
           <div className={`mt-3 rounded-lg border px-4 py-3 text-sm ${aitest.startsWith("OK") ? "border-brand-200 bg-brand-50 text-brand-900" : "border-amber-200 bg-amber-50 text-amber-900"}`}>
             {aitest}

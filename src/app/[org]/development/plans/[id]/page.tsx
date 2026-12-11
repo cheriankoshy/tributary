@@ -114,7 +114,7 @@ export default async function PlanPage({ params, searchParams }: { params: Promi
     <div className="space-y-6">
       <PageHeader
         title={plan.title}
-        sub={<>{p.generatedBy === "ai" ? "Drafted with Claude" : "Drafted from your answers and the sector playbook"}{dataset && <> using <Link className="link" href={`/${slug}/development/donors/${dataset.id}`}>{dataset.name}</Link></>}. Last updated {p.updatedAt.toLocaleDateString("en-US", { dateStyle: "medium" })}.</>}
+        sub={<>{p.generatedBy === "ai" ? "Drafted with AI" : "Drafted from your answers and the sector playbook"}{dataset && <> using <Link className="link" href={`/${slug}/development/donors/${dataset.id}`}>{dataset.name}</Link></>}. Last updated {p.updatedAt.toLocaleDateString("en-US", { dateStyle: "medium" })}.</>}
         actions={
           <div className="flex flex-wrap gap-2 print:hidden">
             {editable && <Link href={`/${slug}/development/plans/${p.id}/interview`} className="btn-secondary">Edit answers</Link>}
@@ -295,7 +295,7 @@ export default async function PlanPage({ params, searchParams }: { params: Promi
               <div className="flex items-center gap-3"><Submit pendingLabel="Starting…">{running ? "Working…" : "Revise plan"}</Submit><span className="text-xs text-stone-500">Uses {CREDIT_COST.revise} AI credits · {credits.remaining} of {credits.limit} left this month</span></div>
             </form>
           ) : (
-            <p className="muted mt-2">AI revisions turn on once an Anthropic API key is added to this workspace. You can edit any strategy by hand above.</p>
+            <p className="muted mt-2">AI revisions turn on once an AI API key (Anthropic or OpenAI) is added to this workspace. You can edit any strategy by hand above.</p>
           )}
           <div className="mt-5 flex flex-wrap gap-3 border-t border-stone-100 pt-4">
             <form action={regeneratePlan}><input type="hidden" name="slug" value={slug} /><input type="hidden" name="id" value={p.id} /><Submit variant="secondary" pendingLabel="Starting…">Regenerate from my answers</Submit></form>

@@ -43,7 +43,7 @@ export default async function NewPlan({ params, searchParams }: { params: Promis
         <InterviewFields datasets={datasets} orgName={org.name} mission={org.mission} />
         <div className="flex items-center gap-3">
           <Submit pendingLabel="Drafting your plan… this can take a minute">Draft my development plan</Submit>
-          <span className="text-xs text-stone-500">{aiEnabled() ? "Claude writes the plan from your answers and data." : "Your plan is built from your answers, your donor data and a sector playbook."}</span>
+          <span className="text-xs text-stone-500">{aiEnabled() ? "AI writes the plan from your answers and data." : "Your plan is built from your answers, your donor data and a sector playbook."}</span>
         </div>
       </form>
     </>

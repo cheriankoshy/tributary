@@ -101,6 +101,6 @@ export async function testAi(fd: FormData) {
   await requireCap(slug, "admin");
   const { pingAi } = await import("@/lib/ai");
   const r = await pingAi();
-  const q = r.ok ? `aitest=${encodeURIComponent(`OK: Claude answered in ${(r.ms / 1000).toFixed(1)} seconds.`)}` : `aitest=${encodeURIComponent(r.message)}&aidetail=${encodeURIComponent(r.detail.slice(0, 400))}`;
+  const q = r.ok ? `aitest=${encodeURIComponent(`OK: ${r.label} answered in ${(r.ms / 1000).toFixed(1)} seconds.`)}` : `aitest=${encodeURIComponent(r.message)}&aidetail=${encodeURIComponent(r.detail.slice(0, 400))}`;
   redirect(`/${slug}/settings?${q}`);
 }

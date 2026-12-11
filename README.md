@@ -50,6 +50,7 @@ Demo logins (after seeding): `demo@tributary.app` / `demo1234` (owner), `board@t
 | `APP_URL` | Public URL, used in invite links (optional; falls back to request host) |
 | `BILLING_MODE` | `manual` lets owners switch plans without payment (default in dev); `disabled` blocks it (default in production until Stripe is connected) |
 | `ANTHROPIC_API_KEY` | Turns on AI: reading prior plans, follow-up questions, AI-written development plans and revisions. Without it, plans come from the rule-based playbook. AI use is capped per plan tier (50 / 600 / 2,500 credits a month). |
+| `OPENAI_API_KEY` | Alternative AI provider. Used when no Anthropic key is set (an OpenAI key pasted into `ANTHROPIC_API_KEY` is also detected). `OPENAI_MODEL` overrides the default `gpt-6.2-sol`; `AI_PROVIDER=openai` or `anthropic` forces one when both keys are set. |
 
 ## Not built yet (next modules)
 
