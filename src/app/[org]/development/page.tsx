@@ -3,7 +3,7 @@ import { db } from "@/lib/db";
 import { getOrgContext, can } from "@/lib/tenancy";
 import { PageHeader, Empty } from "@/components/ui";
 import { money } from "@/lib/format";
-import type { Analysis } from "@/lib/donors/analyze";
+import { yearComparison, type Analysis } from "@/lib/donors/analyze";
 import { Submit } from "@/components/submit";
 import { loadSampleDataset } from "../_actions/donors";
 
@@ -44,7 +44,7 @@ export default async function Development({ params }: { params: Promise<{ org: s
         <div className="grid gap-4 md:grid-cols-2">
           {datasets.map((d) => {
             const a = d.analysis as unknown as Analysis | null;
-            const latest = a?.gig.at(-1);
+            const latest = a ? yearComparison(a) : undefined;
             const ys = a?.yearStats.at(-1);
             return (
               <Link key={d.id} href={`/${slug}/development/donors/${d.id}`} className="card p-5 hover:border-brand-300">

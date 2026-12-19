@@ -3,7 +3,7 @@ import type Anthropic from "@anthropic-ai/sdk";
 import type { PlanTier } from "@prisma/client";
 import { z } from "zod";
 import { structured } from "../ai";
-import type { Analysis } from "../donors/analyze";
+import { yearComparison, type Analysis } from "../donors/analyze";
 import type { Finding } from "../donors/findings";
 import { BENCHMARKS } from "../donors/benchmarks";
 import { PlanSchema, STREAM_LABEL, mentionsExcluded, type Interview, type Plan, type StreamKey } from "./types";
@@ -28,7 +28,7 @@ export function constraintsBlock(iv: Partial<Interview>) {
 
 export function analysisDigest(a: Analysis | null) {
   if (!a) return null;
-  const g = a.gig.at(-1);
+  const g = yearComparison(a);
   const ys = a.yearStats.at(-1)!;
   return {
     years: `${a.firstYear}-${a.lastYear}`,
@@ -38,13 +38,13 @@ export function analysisDigest(a: Analysis | null) {
     newDonors: ys.newDonors,
     avgGift: Math.round(ys.avgGift),
     monthlyDonors: ys.monthlyDonors,
-    trend: a.yearStats.map((y) => ({ year: y.year, donors: y.donors, dollars: Math.round(y.dollars) })),
-    retention: g && { overall: +g.retention.overall.toFixed(3), firstYear: +g.retention.newDonor.toFixed(3), repeat: +g.retention.repeat.toFixed(3), dollars: +g.retention.dollars.toFixed(3), recapture: +g.retention.recapture.toFixed(3) },
+    trend: a.yearStats.filter(y => y.donors > 0).map((y) => ({ year: y.year, donors: y.donors, dollars: Math.round(y.dollars) })),
+    retention: g && { overall: +g.retention.overall.toFixed(3), firstYear: g.newY1 ? +g.retention.newDonor.toFixed(3) : null, repeat: g.repeatY1 ? +g.retention.repeat.toFixed(3) : null, dollars: +g.retention.dollars.toFixed(3), recapture: +g.retention.recapture.toFixed(3) },
     gainsLosses: g && { gains: Math.round(g.gains.dollars), losses: Math.round(g.losses.dollars), net: Math.round(g.net.dollars), byCategory: Object.fromEntries(Object.entries(g.categories).map(([k, v]) => [k, { donorsY1: v.donorsY1, donorsY2: v.donorsY2, dollarsY1: Math.round(v.dollarsY1), dollarsY2: Math.round(v.dollarsY2) }])) },
     givingLevels: g && Object.fromEntries(Object.entries(g.bands).map(([k, v]) => [k, { donors: v.donorsY2, dollars: Math.round(v.dollarsY2), retention: +v.retention.toFixed(3) }])),
     concentration: { top1pctShare: +a.concentration.top1Share.toFixed(3), top10pctShare: +a.concentration.top10Share.toFixed(3) },
-    ltvTwoStage: Math.round(a.ltv.twoStage),
-    projectedNextYear: { retainedDonors: a.projection.retainedDonors, retainedDollars: a.projection.retainedDollars },
+    ltvTwoStage: g && a.baseRates.hasHistory ? Math.round(a.ltv.twoStage) : null,
+    projectedNextYear: g && a.baseRates.hasHistory ? { retainedDonors: a.projection.retainedDonors, retainedDollars: a.projection.retainedDollars } : null,
     costPerDollar: ys.costPerDollar,
     channels: a.channels?.slice(0, 6),
     benchmarks: { source: BENCHMARKS.source, overallRetention: BENCHMARKS.overallRetention, firstYearRetention: BENCHMARKS.newDonorRetention, repeatRetention: BENCHMARKS.repeatDonorRetention },

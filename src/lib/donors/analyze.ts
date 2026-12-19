@@ -308,6 +308,8 @@ function gigFor(donors: Map<string, Donor>, y2: number): GigYear {
 }
 
 export interface ForecastInputs {
+  /** False when there is no observed year-to-year transition. */
+  hasHistory?: boolean;
   donors: number; // current-year donors
   newDonors: number; // new donors acquired per year
   repeatDonors: number; // current-year donors who are not new
@@ -336,9 +338,29 @@ export interface ForecastYear {
   dollars: number;
 }
 
+/** Old saved reports may contain synthetic zero-volume years. */
+export function yearComparison(a: Analysis, year = a.lastYear) {
+  return a.gig.find(g => g.year === year && g.totals.donorsY1 > 0 && g.totals.donorsY2 > 0);
+}
+
+function cohortRates(g?: GigYear) {
+  const overall = g?.retention.overall ?? 0;
+  return {
+    rNew: g?.newY1 ? g.retention.newDonor : overall,
+    rRepeat: g?.repeatY1 ? g.retention.repeat : overall,
+  };
+}
+
+/** Repair the assumptions from pre-fix summaries without loading any gift rows. */
+export function forecastInputs(a: Analysis): ForecastInputs {
+  const latest = yearComparison(a);
+  return { ...a.baseRates, ...cohortRates(latest), hasHistory: !!latest && a.baseRates.hasHistory !== false };
+}
+
 /** Cohort-flow forecast: each year = retained first-year donors + retained repeat donors + recaptured + newly acquired. */
 export function forecast(base: ForecastInputs, startYear: number, years = 5, adj: ScenarioAdjust = {}): ForecastYear[] {
-  const clamp = (n: number) => Math.max(0, Math.min(0.99, n));
+  if (base.hasHistory === false) return [];
+  const clamp = (n: number) => Math.max(0, Math.min(1, n));
   const rNew = clamp(base.rNew + (adj.rNewPts ?? 0));
   const rRep = clamp(base.rRepeat + (adj.rRepeatPts ?? 0));
   const acquired = base.newDonors * (1 + (adj.acquisitionPct ?? 0));
@@ -404,8 +426,7 @@ export function analyze(gifts: Gift[], opts: { fiscalYearEndMonth?: number; expe
   for (const g of clean) yearSet.add(fiscalYear(g.date, fyEnd));
   const firstYear = Math.min(...yearSet);
   const lastYear = Math.max(...yearSet);
-  const years: number[] = [];
-  for (let y = firstYear; y <= lastYear; y++) years.push(y);
+  const years = [...yearSet].sort((a, b) => a - b);
 
   // Year stats
   const giftsByYear = new Map<number, number[]>();
@@ -459,7 +480,8 @@ export function analyze(gifts: Gift[], opts: { fiscalYearEndMonth?: number; expe
     };
   });
 
-  const gig = years.slice(1).map((y) => gigFor(donors, y));
+  // Missing years provide no evidence of a loss, gain or renewal.
+  const gig = years.filter((y) => yearSet.has(y - 1)).map((y) => gigFor(donors, y));
 
   // Cohorts
   const cohorts: Cohort[] = years.map((cy) => {
@@ -483,12 +505,13 @@ export function analyze(gifts: Gift[], opts: { fiscalYearEndMonth?: number; expe
     return { year: cy, donors: members.length, cumulative, survival };
   });
 
-  // Rates from the latest GiG year (fall back to sensible zeros when only one year exists)
-  const latest = gig.at(-1);
+  const latest = gig.find((g) => g.year === lastYear);
   const latestStats = yearStats.at(-1)!;
-  const rNew = latest?.retention.newDonor ?? 0;
-  const rRepeat = latest?.retention.repeat ?? 0;
   const rOverall = latest?.retention.overall ?? 0;
+  // With two file years the first year has no known prior history. Borrow
+  // the observed overall rate only if the cohort has no denominator.
+  // A measured 0% or 100% must remain intact.
+  const { rNew, rRepeat } = cohortRates(latest);
 
   // Average annual giving: first-year donors (latest year) vs repeat donors (latest year)
   let newSum = 0,
@@ -544,8 +567,8 @@ export function analyze(gifts: Gift[], opts: { fiscalYearEndMonth?: number; expe
       const ratioNew = rOverall > 0 ? rNew / rOverall : 1;
       const ratioRep = rOverall > 0 ? rRepeat / rOverall : 1;
       const avgB = (arr: Donor[]) => safe(arr.reduce((s, d) => s + d.years.get(lastYear)!.amount, 0), arr.length);
-      if (inBandNew.length) segs.set(`First-year donors, ${b.label}`, { donors: inBandNew.length, retention: Math.min(0.99, bandRet * ratioNew), avg: avgB(inBandNew) });
-      if (inBandRep.length) segs.set(`Repeat donors, ${b.label}`, { donors: inBandRep.length, retention: Math.min(0.99, bandRet * ratioRep), avg: avgB(inBandRep) });
+      if (inBandNew.length) segs.set(`First-year donors, ${b.label}`, { donors: inBandNew.length, retention: Math.min(1, bandRet * ratioNew), avg: avgB(inBandNew) });
+      if (inBandRep.length) segs.set(`Repeat donors, ${b.label}`, { donors: inBandRep.length, retention: Math.min(1, bandRet * ratioRep), avg: avgB(inBandRep) });
     }
   }
   const bySegment = [...segs.entries()].map(([segment, s]) => ({
@@ -653,6 +676,7 @@ export function analyze(gifts: Gift[], opts: { fiscalYearEndMonth?: number; expe
   }
 
   const baseRates: ForecastInputs = {
+    hasHistory: !!latest?.totals.donorsY1,
     donors: latestStats.donors,
     newDonors: latestStats.newDonors,
     repeatDonors: latestStats.donors - latestStats.newDonors,

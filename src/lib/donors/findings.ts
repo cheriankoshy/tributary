@@ -1,5 +1,5 @@
 import type { Analysis } from "./analyze";
-import { CATEGORY_LABEL } from "./analyze";
+import { CATEGORY_LABEL, yearComparison } from "./analyze";
 import { BENCHMARKS } from "./benchmarks";
 
 export interface Finding {
@@ -18,7 +18,7 @@ const money = (n: number) => `$${Math.round(n).toLocaleString("en-US")}`;
 /** Rule-based findings about what is distinctive in this donor file, ranked by impact. */
 export function findings(a: Analysis): Finding[] {
   const out: Finding[] = [];
-  const g = a.gig.at(-1);
+  const g = yearComparison(a);
   const ys = a.yearStats.at(-1)!;
   if (!g) return out;
   const B = BENCHMARKS;
@@ -26,7 +26,7 @@ export function findings(a: Analysis): Finding[] {
   // First-year retention
   const rn = g.retention.newDonor;
   const newLost = g.categories.lapsedNew.donorsY1;
-  if (rn < B.newDonorRetention - 0.03) {
+  if (g.newY1 && rn < B.newDonorRetention - 0.03) {
     out.push({
       id: "new-retention-low",
       kind: "risk",
@@ -35,7 +35,7 @@ export function findings(a: Analysis): Finding[] {
       recommendation: "Build a 90-day new-donor journey: thank within 48 hours, a welcome series that shows impact, and a second-gift ask before month six.",
       score: g.categories.lapsedNew.dollarsY1 * 1.2 + (B.newDonorRetention - rn) * 1e5,
     });
-  } else if (rn > B.newDonorRetention + 0.05) {
+  } else if (g.newY1 && rn > B.newDonorRetention + 0.05) {
     out.push({
       id: "new-retention-high",
       kind: "strength",
@@ -48,7 +48,7 @@ export function findings(a: Analysis): Finding[] {
 
   // Repeat retention
   const rr = g.retention.repeat;
-  if (rr < B.repeatDonorRetention - 0.05) {
+  if (g.repeatY1 && rr < B.repeatDonorRetention - 0.05) {
     out.push({
       id: "repeat-retention-low",
       kind: "risk",

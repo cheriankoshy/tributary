@@ -3,7 +3,7 @@
  * and as grounding (sector playbook + computed targets) for the AI-written plan.
  */
 import type { Analysis } from "../donors/analyze";
-import { forecast, SCENARIOS } from "../donors/analyze";
+import { forecast, forecastInputs, yearComparison, SCENARIOS } from "../donors/analyze";
 import type { Finding } from "../donors/findings";
 import { BENCHMARKS } from "../donors/benchmarks";
 import { STREAMS, STREAM_LABEL, mentionsExcluded, type Interview, type Plan, type PlanStrategy, type StreamKey, type BudgetBand } from "./types";
@@ -87,7 +87,7 @@ export function generatePlan(iv: Interview, analysis: Analysis | null, findings:
   const mix = Object.fromEntries(STREAMS.map((s) => [s.key, iv.mix[s.key] ?? 0])) as Record<StreamKey, number>;
   // If a donor analysis is linked and individual giving wasn't entered, use the file's latest year
   const ys = analysis?.yearStats.at(-1);
-  const g = analysis?.gig.at(-1);
+  const g = analysis ? yearComparison(analysis) : undefined;
   if (ys && !mix.individual) mix.individual = ys.dollars;
   const baseline = Object.values(mix).reduce((s, v) => s + v, 0);
   const largest = (Object.entries(mix) as [StreamKey, number][]).sort((a, b) => b[1] - a[1])[0];
@@ -97,9 +97,11 @@ export function generatePlan(iv: Interview, analysis: Analysis | null, findings:
   let indTarget = mix.individual * 1.08;
   let indRationale = "8% growth assumed for individual giving.";
   if (analysis && g) {
-    const ret = forecast(analysis.baseRates, analysis.lastYear, 1, SCENARIOS.find((s) => s.key === "retention")!.adj)[0];
-    indTarget = Math.max(ret.dollars, mix.individual);
-    indRationale = `Individual giving target uses your donor file: raising first-year retention 10 points and repeat retention 5 points is forecast to yield ${money(ret.dollars)}.`;
+    const ret = forecast(forecastInputs(analysis), analysis.lastYear, 1, SCENARIOS.find((s) => s.key === "retention")!.adj)[0];
+    if (ret) {
+      indTarget = Math.max(ret.dollars, mix.individual);
+      indRationale = `The retention scenario estimates ${money(ret.dollars)} by raising first-year retention up to 10 points and repeat retention up to 5 points. Groups without renewal history start at the overall rate.`;
+    }
   }
 
   const growthDefault: Record<StreamKey, number> = { individual: 0, majorGifts: 0.15, foundations: 0.08, corporate: 0.1, government: 0.02, events: 0.03, plannedGiving: 0.1, other: 0.03 };
@@ -110,20 +112,22 @@ export function generatePlan(iv: Interview, analysis: Analysis | null, findings:
   // Individual giving (FEP-informed)
   const ind: PlanStrategy[] = [];
   if (g && analysis) {
-    ind.push(
+    if (g.newY1) ind.push(
       strategy(
         "First-year donor onboarding",
         `${g.retention.newDonor < BENCHMARKS.newDonorRetention ? "Only " : ""}${pct(g.retention.newDonor)} of first-time donors gave again (sector about ${pct(BENCHMARKS.newDonorRetention)}), and first-year lapses are where most donors are lost. Thank every new donor within 48 hours, send a three-touch welcome series that shows impact, and make a specific second-gift ask within 90 days.`,
         "Annual fund lead",
         "Launch in Q1, review monthly",
-        [["First-year retention", pct(g.retention.newDonor), pct(Math.min(0.9, g.retention.newDonor + 0.1))], ["Second gift within 12 months", analysis.secondGiftRate !== null ? pct(analysis.secondGiftRate) : "Not yet measured", "+10 points"]],
+        [["First-year retention", pct(g.retention.newDonor), pct(Math.min(1, g.retention.newDonor + 0.1))], ["Second gift within 12 months", analysis.secondGiftRate !== null ? pct(analysis.secondGiftRate) : "Not yet measured", "+10 points"]],
       ),
+    );
+    if (g.repeatY1) ind.push(
       strategy(
         "Retain and upgrade repeat donors",
         `Repeat retention is ${pct(g.retention.repeat)}. Ask each retained donor for a specific amount tied to last year's gift, report impact twice a year, and call multi-year donors who haven't given in 10 months.`,
         "Annual fund lead",
         "Ongoing; upgrade asks in fall appeal",
-        [["Repeat retention", pct(g.retention.repeat), pct(Math.min(0.95, g.retention.repeat + 0.05))], ["Upgraded donors", String(g.categories.upgraded.donorsY2), String(Math.round(g.categories.upgraded.donorsY2 * 1.15))]],
+        [["Repeat retention", pct(g.retention.repeat), pct(Math.min(1, g.retention.repeat + 0.05))], ["Upgraded donors", String(g.categories.upgraded.donorsY2), String(Math.round(g.categories.upgraded.donorsY2 * 1.15))]],
       ),
     );
     if (g.lapsedPool > 50)
@@ -225,8 +229,10 @@ export function generatePlan(iv: Interview, analysis: Analysis | null, findings:
     priorities,
     streams,
     individualGiving: g
-      ? { headline: `${pct(g.retention.overall)} retention, ${money(analysis!.ltv.twoStage)} lifetime value per new donor, ${money(analysis!.projection.retainedDollars)} expected from current donors next year`, insights }
-      : { headline: "Upload your gift history to ground this section in your own numbers.", insights: [] },
+      ? { headline: analysis?.baseRates.hasHistory
+        ? `${pct(g.retention.overall)} retention, ${money(analysis.ltv.twoStage)} lifetime value per new donor, ${money(analysis.projection.retainedDollars)} expected from current donors next year`
+        : `${pct(g.retention.overall)} of last year’s donors gave again.`, insights }
+      : { headline: "Include two consecutive fiscal years of gift history to estimate renewals.", insights: [] },
     calendar: [
       { period: "Q1", actions: ["Finalize goals and budget with the board", "Set up first-year donor onboarding and monthly giving", "Build the major gifts portfolio and grants calendar"] },
       { period: "Q2", actions: ["Spring appeal and lapsed-donor reactivation", "Launch the mid-level giving circle", "Legacy mailing to loyal donors"] },

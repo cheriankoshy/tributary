@@ -26,3 +26,11 @@ describe("rule-based development plan", () => {
     expect(p.individualGiving.insights.length).toBeGreaterThan(0);
   });
 });
+
+it("uses the stated fallback assumption rather than an empty projection when a year is missing", () => {
+  const a = analyze([2024, 2025, 2027].map(year => ({ donorId: "h", date: year + "-12-31", amount: 100 })));
+  const p = generatePlan({ budgetBand: "lt250k", mix: {}, horizon: 1, priorities: [] }, a, findings(a));
+  expect(p.streams.find(s => s.key === "individual")?.target).toBe(108);
+  expect(p.goal.rationale).toContain("8% growth assumed");
+  expect(p.individualGiving.headline).toContain("consecutive");
+});
