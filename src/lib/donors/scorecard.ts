@@ -2,7 +2,7 @@
  * Scorecards: what to track, when to check it, and what to do when a number moves.
  * Splits lagging results (what happened) from leading signals (where to act now).
  */
-import type { Analysis } from "./analyze";
+import { yearComparison, type Analysis } from "./analyze";
 import { BENCHMARKS } from "./benchmarks";
 import type { ActionKey, Signals } from "./signals";
 
@@ -172,8 +172,8 @@ export function buildScorecard(a: Analysis, s: Signals | null, coverage: Coverag
   }
 
   // ---------------- Results ----------------
-  const g = a.gig.at(-1);
-  const gp = a.gig.at(-2);
+  const g = yearComparison(a);
+  const gp = yearComparison(a, a.lastYear - 1);
   if (g) {
     const r = (key: string, label: string, v: number, prior: number | undefined, bench: number, why: string, whenItMoves: string, listKey?: ActionKey): ScoreRow => ({
       key,
@@ -188,8 +188,8 @@ export function buildScorecard(a: Analysis, s: Signals | null, coverage: Coverag
       listKey,
     });
     rows.push(r("overallRetention", "Donor retention", g.retention.overall, gp?.retention.overall, BENCHMARKS.overallRetention, "The headline number boards and funders ask about. It reports last year, so it changes slowly.", "If it falls 3+ points, check whether first-year or repeat retention drove it, then work that signal's list.", "renewalsDue"));
-    rows.push(r("firstYearRetention", "First-year retention", g.retention.newDonor, gp?.retention.newDonor, BENCHMARKS.newDonorRetention, "Shows whether new donors are being welcomed and asked again.", "If it drops, fix onboarding: thank within 48 hours, welcome series, second ask within 90 days.", "secondGift"));
-    rows.push(r("repeatRetention", "Repeat-donor retention", g.retention.repeat, gp?.retention.repeat, BENCHMARKS.repeatDonorRetention, "Your loyal base. A drop here costs more than any other.", "If it drops, look at renewal timing and stewardship for multi-year donors, and check the top-donors-gone-quiet list.", "topQuiet"));
+    if (g.newY1) rows.push(r("firstYearRetention", "First-year retention", g.retention.newDonor, gp?.newY1 ? gp.retention.newDonor : undefined, BENCHMARKS.newDonorRetention, "Shows whether new donors are being welcomed and asked again.", "If it drops, fix onboarding: thank within 48 hours, welcome series, second ask within 90 days.", "secondGift"));
+    if (g.repeatY1) rows.push(r("repeatRetention", "Repeat-donor retention", g.retention.repeat, gp?.repeatY1 ? gp.retention.repeat : undefined, BENCHMARKS.repeatDonorRetention, "Your loyal base. A drop here costs more than any other.", "If it drops, look at renewal timing and stewardship for multi-year donors, and check the top-donors-gone-quiet list.", "topQuiet"));
     rows.push(r("dollarRetention", "Dollar retention", g.retention.dollars, gp?.retention.dollars, BENCHMARKS.dollarRetention, "Share of last year's dollars that came back from the same donors.", "If dollars retain worse than donors, your larger donors are downgrading or leaving. Prioritize personal contact with them.", "topQuiet"));
     const ys = a.yearStats.at(-1)!;
     const yp = a.yearStats.at(-2);

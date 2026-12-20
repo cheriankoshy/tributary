@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { analyze, fiscalYear, forecast, whatIf, bandOf, type Gift } from "./analyze";
+import { analyze, fiscalYear, forecast, forecastInputs, yearComparison, whatIf, bandOf, type Gift } from "./analyze";
 import { findings } from "./findings";
 
 const g = (donorId: string, date: string, amount: number): Gift => ({ donorId, date, amount });
@@ -130,5 +130,58 @@ describe("LTV and forecasts", () => {
   it("findings never throw and are ranked", () => {
     const f = findings(analyze(gifts, { includePartialYear: true }));
     for (let i = 1; i < f.length; i++) expect(f[i - 1].score).toBeGreaterThanOrEqual(f[i].score);
+  });
+});
+
+describe("retention history for planning", () => {
+  const all = (year: number) =>
+    Array.from({ length: 100 }, (_, id) => g(String(id), year + "-12-31", 100));
+
+  it("does not extrapolate from a single year", () => {
+    const a = analyze(all(2027));
+    expect(forecast(a.baseRates, 2027)).toEqual([]);
+  });
+
+  it.each([2026, 2025])("preserves perfect renewal with history starting in %i", (startYear) => {
+    const a = analyze([...(startYear === 2025 ? all(2025) : []), ...all(2026), ...all(2027)]);
+    expect(a.baseRates.rRepeat).toBe(1);
+    expect(a.projection.retainedDollars).toBe(10000);
+    expect(forecast(a.baseRates, 2027)).toHaveLength(5);
+    expect(forecast(a.baseRates, 2027)[0]).toMatchObject({year: 2028, donors: 100, dollars: 10000});
+  });
+
+  it("distinguishes zero observed repeat renewals from an absent cohort", () => {
+    const a = analyze([g("old", "2025-12-31", 25), g("old", "2026-12-31", 25),
+      g("new", "2026-12-31", 25), g("new", "2027-12-31", 25)]);
+    expect(a.gig.at(-1)?.retention.overall).toBe(0.5);
+    expect(a.baseRates.rRepeat).toBe(0);
+  });
+});
+
+describe("missing history and saved reports", () => {
+  it("does not interpret a gap as a loss, gain or fresh baseline", () => {
+    const a = analyze([2024, 2025, 2027].map(y => g("h", y + "-12-31", 100)));
+    expect(a.yearStats.map(y => y.year)).toEqual([2024, 2025, 2027]);
+    expect(a.gig.map(y => y.year)).toEqual([2025]);
+    expect(yearComparison(a)).toBeUndefined();
+    expect(forecast(a.baseRates, a.lastYear)).toEqual([]);
+    expect(findings(a)).toEqual([]);
+  });
+
+  it("keeps projections for the latest consecutive pair after an older gap", () => {
+    const a = analyze([2023, 2026, 2027].map(y => g("h", y + "-12-31", 100)));
+    expect(yearComparison(a)?.year).toBe(2027);
+    expect(forecast(a.baseRates, a.lastYear)[0].dollars).toBe(100);
+  });
+
+  it("repairs cached two-year rates from aggregates without rewriting them", () => {
+    const a = analyze([g("h", "2026-12-31", 100), g("h", "2027-12-31", 100)]);
+    delete a.baseRates.hasHistory;
+    a.baseRates.rRepeat = 0;
+    expect(forecast(forecastInputs(a), a.lastYear)[0].dollars).toBe(100);
+    expect(a.baseRates.rRepeat).toBe(0);
+    expect(findings(a).some(f => f.id === "repeat-retention-low")).toBe(false);
+    a.gig[0].totals.donorsY1 = 0;
+    expect(forecast(forecastInputs(a), a.lastYear)).toEqual([]);
   });
 });

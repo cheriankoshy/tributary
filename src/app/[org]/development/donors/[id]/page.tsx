@@ -7,7 +7,7 @@ import { PageHeader, Stat } from "@/components/ui";
 import { PrintButton } from "@/components/print";
 import { Submit } from "@/components/submit";
 import { money } from "@/lib/format";
-import { type Analysis, type GigYear, CATEGORY_LABEL, BANDS, whatIf } from "@/lib/donors/analyze";
+import { type Analysis, type GigYear, CATEGORY_LABEL, BANDS, whatIf, yearComparison, forecastInputs } from "@/lib/donors/analyze";
 import { findings } from "@/lib/donors/findings";
 import { BENCHMARKS } from "@/lib/donors/benchmarks";
 import { expensesOf } from "@/lib/donors/store";
@@ -132,10 +132,14 @@ export default async function DonorReport({ params, searchParams }: { params: Pr
   }
   const a = ds.analysis as unknown as Analysis;
   const isFree = org.plan === "FREE";
-  const latest = a.gig.at(-1);
-  const g = a.gig.find((x) => String(x.year) === yearParam) ?? latest;
-  const ys = a.yearStats.at(-1)!;
-  const prevYs = a.yearStats.at(-2);
+  const latest = yearComparison(a);
+  const comparisons = a.gig.filter(x => x.totals.donorsY1 && x.totals.donorsY2);
+  const g = comparisons.find((x) => String(x.year) === yearParam) ?? latest ?? comparisons.at(-1);
+  const annual = a.yearStats.filter(y => y.donors > 0);
+  const ys = annual.at(-1)!;
+  const prevYs = latest ? annual.at(-2) : undefined;
+  const gaps = annual.length !== a.lastYear - a.firstYear + 1;
+  const legacy = a.baseRates.hasHistory === undefined;
   const f = findings(a);
   const shown = isFree ? f.slice(0, 1) : f;
   const expenses = expensesOf(ds.expenses);
@@ -156,22 +160,26 @@ export default async function DonorReport({ params, searchParams }: { params: Pr
       />
 
       {a.excludedPartialYear && <div className="rounded-lg border border-stone-200 bg-stone-50 px-4 py-3 text-sm text-stone-700">Your file's most recent fiscal year ({a.excludedPartialYear.year}) only runs through {new Date(`${a.excludedPartialYear.lastGiftDate}T00:00:00Z`).toLocaleDateString("en-US", { dateStyle: "long", timeZone: "UTC" })}, so it is left out. Comparing a partial year with full years would look like a decline. Upload again after the year closes to include it.</div>}
-      {a.years.length < 2 && <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">This file covers only one year. Retention and growth-in-giving results need at least two years of gift history.</div>}
+      {!latest && <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">Renewal and growth estimates need two consecutive years of gifts. Include {a.lastYear - 1} and {a.lastYear}.</div>}
+
+      {gaps && <p className="muted">Some years are missing. We compare only consecutive years. Donors who first appear in the file may have given in an earlier missing year.</p>}
+      {latest && (!latest.repeatY1 || !latest.newY1) && <p className="muted">A group without prior history has no measured renewal rate. Its forecast uses the overall rate of {pct(latest.retention.overall)}.</p>}
+      {latest && legacy && <p className="muted">This saved report predates the updated retention model. An editor can refresh the segment estimates with <a href="#roi" className="underline">Save expenses</a> under Cost and return.</p>}
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <Stat label={`Donors ${ys.year}`} value={n0(ys.donors)} sub={prevYs ? `${ys.donors >= prevYs.donors ? "+" : ""}${pct((ys.donors - prevYs.donors) / Math.max(1, prevYs.donors))} vs ${prevYs.year}` : undefined} />
         <Stat label={`Dollars ${ys.year}`} value={money(ys.dollars)} sub={prevYs ? `${ys.dollars >= prevYs.dollars ? "+" : ""}${pct((ys.dollars - prevYs.dollars) / Math.max(1, prevYs.dollars))} vs ${prevYs.year}` : undefined} />
         <Stat label="Average gift" value={money(ys.avgGift)} sub={`Median ${money(ys.medianGift)} · ${money(ys.avgPerDonor)} per donor per year`} />
-        <Stat label="Donor lifetime value" value={money(a.ltv.twoStage)} sub="Expected giving from a new donor" />
+        {latest && !legacy && !gaps && <Stat label="Donor lifetime value" value={money(a.ltv.twoStage)} sub="Expected giving from a new donor" />}
         {latest && (
           <>
             <Stat label="Overall retention" value={pct(latest.retention.overall)} sub={<Vs value={latest.retention.overall} bench={BENCHMARKS.overallRetention} />} />
-            <Stat label="First-year retention" value={pct(latest.retention.newDonor)} sub={<Vs value={latest.retention.newDonor} bench={BENCHMARKS.newDonorRetention} />} />
-            <Stat label="Repeat retention" value={pct(latest.retention.repeat)} sub={<Vs value={latest.retention.repeat} bench={BENCHMARKS.repeatDonorRetention} />} />
+            {latest.newY1 > 0 && <Stat label="First-year retention" value={pct(latest.retention.newDonor)} sub={<Vs value={latest.retention.newDonor} bench={BENCHMARKS.newDonorRetention} />} />}
+            {latest.repeatY1 > 0 && <Stat label="Repeat retention" value={pct(latest.retention.repeat)} sub={<Vs value={latest.retention.repeat} bench={BENCHMARKS.repeatDonorRetention} />} />}
             <Stat label="Dollar retention" value={pct(latest.retention.dollars)} sub={`Share of ${latest.year - 1} dollars given again by the same donors`} />
-            <Stat label="First-year donors lapsed" value={n0(latest.categories.lapsedNew.donorsY1)} sub={`${money(latest.categories.lapsedNew.dollarsY1)} they gave in ${latest.year - 1}`} />
-            <Stat label={`Expected retained donors ${a.projection.year}`} value={n0(a.projection.retainedDonors)} sub={`${n0(a.projection.lostDonors)} expected to lapse`} />
-            <Stat label={`Expected retained dollars ${a.projection.year}`} value={money(a.projection.retainedDollars)} sub={`${money(a.projection.newDollarsToStayFlat)} must come from new or recaptured donors to stay flat`} />
+            {latest.newY1 > 0 && <Stat label="First-year donors lapsed" value={n0(latest.categories.lapsedNew.donorsY1)} sub={`${money(latest.categories.lapsedNew.dollarsY1)} they gave in ${latest.year - 1}`} />}
+            {!legacy && <Stat label={`Expected retained donors ${a.projection.year}`} value={n0(a.projection.retainedDonors)} sub={`${n0(a.projection.lostDonors)} expected to lapse`} />}
+            {!legacy && <Stat label={`Expected retained dollars ${a.projection.year}`} value={money(a.projection.retainedDollars)} sub={`${money(a.projection.newDollarsToStayFlat)} must come from new or recaptured donors to stay flat`} />}
             <Stat label="Growth in giving" value={signed(latest.net.dollars)} sub={`${pct(latest.totals.dollarsY1 ? latest.net.dollars / latest.totals.dollarsY1 : 0)} net change, ${latest.year - 1} to ${latest.year}`} />
           </>
         )}
@@ -206,9 +214,9 @@ export default async function DonorReport({ params, searchParams }: { params: Pr
           title={`Growth-in-giving report, ${g.year}`}
           sub="Fundraising Effectiveness Project gain and loss categories. Ratios are each gain or loss as a share of the prior year's total; share is each line's portion of total gains or total losses."
         >
-          {a.gig.length > 1 && (
+          {comparisons.length > 1 && (
             <div className="mb-4 flex flex-wrap gap-1 print:hidden">
-              {a.gig.map((x) => <Link key={x.year} href={`?year=${x.year}`} scroll={false} className={clsx("rounded-md px-2.5 py-1 text-sm", x.year === g.year ? "bg-brand-700 text-white" : "bg-stone-100 text-stone-700 hover:bg-stone-200")}>{x.year}</Link>)}
+              {comparisons.map((x) => <Link key={x.year} href={`?year=${x.year}`} scroll={false} className={clsx("rounded-md px-2.5 py-1 text-sm", x.year === g.year ? "bg-brand-700 text-white" : "bg-stone-100 text-stone-700 hover:bg-stone-200")}>{x.year}</Link>)}
             </div>
           )}
           <h3 className="mb-2 font-medium">Amount of gifts</h3>
@@ -273,15 +281,15 @@ export default async function DonorReport({ params, searchParams }: { params: Pr
 
       <Section title="Trends" sub="Every year in your file.">
         <div className="grid gap-6 md:grid-cols-2">
-          <div><div className="mb-2 text-sm font-medium">Donors</div><Bars data={a.yearStats.map((y) => ({ label: String(y.year), value: y.donors }))} format={n0} /></div>
-          <div><div className="mb-2 text-sm font-medium">Dollars</div><Bars data={a.yearStats.map((y) => ({ label: String(y.year), value: y.dollars }))} format={(v) => `$${Math.round(v / 1000).toLocaleString()}k`} /></div>
+          <div><div className="mb-2 text-sm font-medium">Donors</div><Bars data={annual.map((y) => ({ label: String(y.year), value: y.donors }))} format={n0} /></div>
+          <div><div className="mb-2 text-sm font-medium">Dollars</div><Bars data={annual.map((y) => ({ label: String(y.year), value: y.dollars }))} format={(v) => `$${Math.round(v / 1000).toLocaleString()}k`} /></div>
         </div>
         <div className="mt-6 overflow-x-auto">
           <table className="w-full text-sm">
             <thead><tr className="border-b text-left text-xs uppercase tracking-wide text-stone-500"><th className="py-2 pr-3">Year</th><th className="py-2 pr-3 text-right">Donors</th><th className="py-2 pr-3 text-right">New</th><th className="py-2 pr-3 text-right">Dollars</th><th className="py-2 pr-3 text-right">Gifts</th><th className="py-2 pr-3 text-right">Avg gift</th><th className="py-2 pr-3 text-right">Monthly donors</th><th className="py-2 pr-3 text-right">Overall ret.</th><th className="py-2 pr-3 text-right">First-year ret.</th><th className="py-2 text-right">Repeat ret.</th></tr></thead>
             <tbody>
-              {a.yearStats.map((y) => {
-                const gy = a.gig.find((x) => x.year === y.year);
+              {annual.map((y) => {
+                const gy = yearComparison(a, y.year);
                 return (
                   <tr key={y.year} className="border-b border-stone-100">
                     <td className="py-1.5 pr-3 font-medium">{y.year}</td>
@@ -306,7 +314,7 @@ export default async function DonorReport({ params, searchParams }: { params: Pr
         </div>
       </Section>
 
-      <Section title="Donor lifetime value" sub="Three ways to estimate what a donor is worth, so you can judge how much to invest in acquiring and keeping one.">
+      {latest && !legacy && !gaps && <Section title="Donor lifetime value" sub="Three ways to estimate what a donor is worth, so you can judge how much to invest in acquiring and keeping one.">
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <Stat label="Two-stage LTV" value={money(a.ltv.twoStage)} sub={`First-year gift ${money(a.ltv.avgFirstYear)}, then ${pct(a.ltv.rNew, 0)} stay and give ${money(a.ltv.avgRepeatYear)} a year at ${pct(a.ltv.rRepeat, 0)} retention`} />
           <Stat label="Discounted LTV" value={money(a.ltv.twoStageDiscounted)} sub={`Two-stage, with future gifts discounted ${pct(a.ltv.discountRate, 0)} a year`} />
@@ -333,9 +341,9 @@ export default async function DonorReport({ params, searchParams }: { params: Pr
             </table>
           </div>
         )}
-      </Section>
+      </Section>}
 
-      {latest && (
+      {latest && !legacy && (
         <Section title={`Next year: what you can expect from today's donors (${a.projection.year})`} sub="Each segment's retention rate applied to this year's donors, at that segment's average annual gift.">
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
@@ -360,8 +368,8 @@ export default async function DonorReport({ params, searchParams }: { params: Pr
       )}
 
       {latest && (
-        <Section title="Five-year forecast scenarios" sub="Compare where your current trend leads with what retention, upgrade and acquisition improvements would add.">
-          <Forecast base={a.baseRates} startYear={a.lastYear} />
+        <Section title="Five-year forecast scenarios" sub="Compare current trends with changes in renewal, gift size and acquisition.">
+          <Forecast base={forecastInputs(a)} startYear={a.lastYear} />
         </Section>
       )}
 

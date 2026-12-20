@@ -13,8 +13,11 @@ export function Forecast({ base, startYear }: { base: ForecastInputs; startYear:
     return all;
   }, [base, startYear, custom]);
   const baseline = series[0].rows;
+  if (!baseline.length) {
+    return <p role="status">A forecast needs gifts from two consecutive fiscal years. Include {startYear - 1} and {startYear} in your file.</p>;
+  }
   const values = series.flatMap((s) => s.rows.map((r) => r[metric]));
-  const max = Math.max(...values) * 1.05;
+  const max = Math.max(1, ...values) * 1.05;
   const min = Math.max(0, Math.min(...values) * 0.85);
   const tick = (f: number) => min + (max - min) * f;
   const W = 640, H = 220, L = 64, R = 16, T = 12, B = 28;
@@ -81,7 +84,7 @@ export function Forecast({ base, startYear }: { base: ForecastInputs; startYear:
         {slider(`Repeat donor average gift (now ${money(base.avgRepeatGift)})`, "avgGiftPct", -0.2, 0.5, 0.01, pc)}
         {slider(`Recaptured donors per year (now ${base.recapturedPerYear.toLocaleString()})`, "recapturePct", -0.5, 2, 0.05, pc)}
       </div>
-      <p className="mt-3 text-xs text-stone-500">Each year: retained first-year donors + retained repeat donors + recaptured donors + new donors, each at their own average annual gift. Rates come from your most recent year.</p>
+      <p className="mt-3 text-xs text-stone-500">We project renewals, reactivations and new donors separately. When a group has no prior renewal history, the forecast uses the overall renewal rate.</p>
     </div>
   );
 }

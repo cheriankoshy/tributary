@@ -145,7 +145,7 @@ export default async function Scorecard({ params, searchParams }: { params: Prom
 
       <section>
         <h2 className="text-lg font-semibold">Results you report</h2>
-        <p className="muted">What happened last year, compared with the sector ({a.gig.at(-1)?.year ?? a.lastYear}). Share these with your board and funders.</p>
+        <p className="muted">{resultRows.length ? `Compare your ${a.lastYear} results with the sector.` : "To compare results, include two consecutive fiscal years of giving."}</p>
         <div className="mt-3 grid gap-4 md:grid-cols-2 xl:grid-cols-3">{resultRows.map((r) => <Card key={r.key} r={r} slug={slug} datasetId={ds.id} />)}</div>
       </section>
 
